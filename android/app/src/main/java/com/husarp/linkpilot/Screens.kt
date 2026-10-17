@@ -308,7 +308,7 @@ fun HomeTab(m: Model, makeDefault: () -> Unit, openSettings: () -> Unit, showSet
                 "Updates: checked when the app opens or you come back to it; Update downloads the new version inside the " +
                     "app and hands it to Android's installer.")) {
                 val version = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
-                Text("Version $version · made for personal use · open source (MIT)",
+                Text("Version $version · made for personal use · © 2026 Husarp",
                      style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = showGuide) { Text("Take the short guide again") }
                 TextButton(onClick = showSetup) { Text("Show the setup again") }

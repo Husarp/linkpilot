@@ -168,7 +168,8 @@ browser. LinkPilot shows you where to click.
 your PC from this code, so nothing ready-made is downloaded. The ready-made `.exe` in the releases is
 built from the same code, but it is not signed, so Windows may warn about it the first time.
 
-**Made for personal use** and shared freely under the MIT licence — see [LICENSE](LICENSE).
+**Made for personal use.** All rights reserved — © 2026 Husarp: free to download and use, but not to copy,
+change, share or sell without written permission — see [LICENSE](LICENSE).
 
 ## Why it is built this way
 
@@ -466,7 +467,7 @@ To set a category up: select it on the left, select a profile on the right, pres
 | `get.ps1` | the one-command installer and updater (see [Install](#install)) |
 | `build.cmd` | rebuilds the program |
 | `BrowserSwitch.ico` | the icon — two opposite arrows — built into the exe |
-| `LICENSE` | MIT — use, change and share it freely, keeping the copyright notice |
+| `LICENSE` | all rights reserved — free to use, not to copy, change, share or sell |
 
 ## config.txt
 

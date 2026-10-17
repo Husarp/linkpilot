@@ -186,4 +186,4 @@ Kotlin, Jetpack Compose (Material 3); no other libraries. Minimum Android 8.0.
 
 ## Licence
 
-MIT — see [LICENSE](../LICENSE).
+All rights reserved — © 2026 Husarp; see [LICENSE](../LICENSE).
