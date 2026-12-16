@@ -82,6 +82,31 @@ object Browsers {
         return if (p == ctx.packageName || all(ctx).none { it.pkg == p }) null else p
     }
 
+    fun externalHandler(ctx: Context, view: Intent): String? {
+        val component = view.resolveActivity(ctx.packageManager) ?: return null
+        if (component.packageName == ctx.packageName) return null
+        return component.packageName.takeIf {
+            query(ctx, view, PackageManager.MATCH_DEFAULT_ONLY).any { match ->
+                match.activityInfo.packageName == component.packageName && match.activityInfo.name == component.className
+            }
+        }
+    }
+
+    fun unchangedTargets(ctx: Context, store: Store): List<String> {
+        val local = all(ctx).map { it.pkg }
+        val firstCategory = store.categories.firstOrNull { it.profile == null && it.pkg in local }?.pkg
+        val preferred = listOfNotNull(store.originalBrowser, firstCategory).filter { it in local }
+        return (preferred + local).distinct()
+    }
+
+    fun openUnchanged(ctx: Context, url: String) {
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        for (pkg in unchangedTargets(ctx, Store(ctx))) {
+            if (runCatching { ctx.startActivity(Intent(view).setPackage(pkg)) }.isSuccess) return
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun defaultPackage(ctx: Context): String? =
         ctx.packageManager.resolveActivity(webIntent(), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName

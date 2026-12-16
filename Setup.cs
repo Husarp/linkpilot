@@ -58,7 +58,7 @@ partial class SwitchForm
     // step 4, "You're all set"; 5 to 9 are the guide's screens.
     void SetupStep(int step)
     {
-        PauseKeys(step == 6);    // the guide's keys show whether they are free - not held by the dock itself
+        PauseKeys(windowActive && step == 6);    // let the guide check whether the keys are free
         if (step <= 4) guideTrail.Clear();
         guideStep = step;
         if (step >= 5) BuildGuidePage(step);   // only now: it follows what the screen before it made
@@ -101,7 +101,7 @@ partial class SwitchForm
         if (!Config.SetupDone) { Config.SetupDone = true; Save(); }
         Reload();
         CheckDefault();
-        PauseKeys(tabs.SelectedTab == shortcutsPage);
+        UpdateShortcutCapture();
     }
 
     // With no category yet, the browser used until now becomes the first one - live - so links keep

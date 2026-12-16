@@ -29,10 +29,11 @@ object Widgets {
     }
 
     fun draw(ctx: Context, manager: AppWidgetManager, ids: IntArray, next: Boolean) {
-        val live = Store(ctx).live()
+        val store = Store(ctx)
+        val live = if (store.paused) null else store.live()
         val views = RemoteViews(ctx.packageName, R.layout.widget)
-        views.setTextViewText(R.id.widget_name, live?.name ?: "No categories yet")
-        views.setTextViewText(R.id.widget_hint, if (next) "Tap: next browser" else "Tap: choose")
+        views.setTextViewText(R.id.widget_name, if (store.paused) "LinkPilot paused" else live?.name ?: "No categories yet")
+        views.setTextViewText(R.id.widget_hint, if (store.paused) "" else if (next) "Tap: next browser" else "Tap: choose")
         val icon = live?.let { c -> Browsers.icon(ctx, c)?.toBitmap(96, 96) }
         if (icon != null) views.setImageViewBitmap(R.id.widget_icon, icon) else views.setImageViewResource(R.id.widget_icon, R.mipmap.ic_launcher)
         val tap = if (next)
@@ -76,12 +77,12 @@ class ChooseActivity : Activity() {
         super.onCreate(savedInstanceState)
         val store = Store(this)
         val cats = store.categories
-        if (cats.isEmpty()) { finish(); return }
+        if (store.paused || cats.isEmpty()) { finish(); return }
         val names = cats.map { "${it.name}  -  ${Browsers.label(this, it)}" }.toTypedArray()
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Links open in")
             .setSingleChoiceItems(names, cats.indexOfFirst { it.name == store.live()?.name }) { d, i ->
-                store.active = cats[i].name
+                if (!store.paused) store.active = cats[i].name
                 Tiles.refresh(this)
                 d.dismiss()
             }

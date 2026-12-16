@@ -18,15 +18,16 @@ partial class SwitchForm : Form
 {
     List<Browser> browsers = Machine.Browsers();
     Label header, caption;
+    Button pause;
     PictureBox headerIcon;
     ListBox categoryList;
     BrowserTree browserTree;
     Button assign, rename, remove, iconButton;
     TabControl tabs;
     readonly ImageList treeIcons = new ImageList { ImageSize = new Size(20, 20), ColorDepth = ColorDepth.Depth32Bit };
-    TabPage categoriesPage, rulesPage, shortcutsPage, cleaningPage, logPage, aboutPage;
+    TabPage categoriesPage, rulesPage, shortcutsPage, cleaningPage, logPage, statisticsPage, aboutPage;
     SplitContainer split;
-    bool keysPaused;           // the dock's shortcuts are let go while the Shortcuts tab is open
+    bool keysPaused, windowActive;
     Control warning;           // the yellow "not switched on yet" strip
     UpdateBanner banner;       // a newer version waits (Updater.cs) - not on the setup screen
     Panel noCategories;        // over the list while there are none
@@ -34,6 +35,7 @@ partial class SwitchForm : Form
     PictureBox iconPreview;
     bool filling;              // true while controls are being set to match the settings, not by you
     FlowLayoutPanel switchRow;
+    Panel switchBar;
 
     // The dock listens for this, so a change made here shows up there at once.
     public Action Saved;
@@ -49,9 +51,12 @@ partial class SwitchForm : Form
         ShowInTaskbar = Config.TaskbarButton;   // a taskbar button while open, unless set to live in the dock only
         Activated += delegate
         {
+            windowActive = true;
+            UpdateShortcutCapture();
             CheckDefault();                       // Settings may have changed the default browser meanwhile
             if (CameBack != null) CameBack();     // the dock asks GitHub, at most every 5 minutes
         };
+        Deactivate += delegate { windowActive = false; PauseKeys(false); };
         Size = new Size(860, 640);
         MinimumSize = new Size(700, 500);
         StartPosition = FormStartPosition.CenterScreen;
@@ -126,10 +131,10 @@ partial class SwitchForm : Form
         split.Panel2.Controls.Add(rightButtons);
 
         // ---- bottom: one button per category, and the extra settings ----
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 54, BackColor = Ui.Bar };
+        switchBar = new Panel { Dock = DockStyle.Bottom, Height = 54, BackColor = Ui.Bar };
         switchRow = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 10, 4, 8), WrapContents = false, AutoScroll = true };
-        bottom.Controls.Add(switchRow);
-        bottom.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Ui.Line });
+        switchBar.Controls.Add(switchRow);
+        switchBar.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Ui.Line });
 
         // ---- the tabs: Categories holds the two panels above; the others are built when opened ----
         tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
@@ -140,8 +145,9 @@ partial class SwitchForm : Form
         shortcutsPage = new TabPage("Shortcuts") { UseVisualStyleBackColor = true };
         cleaningPage = new TabPage("Link cleaning") { UseVisualStyleBackColor = true };
         logPage = new TabPage("Link log") { UseVisualStyleBackColor = true };
+        statisticsPage = new TabPage("Statistics") { UseVisualStyleBackColor = true };
         aboutPage = new TabPage("About & updates") { UseVisualStyleBackColor = true };
-        tabs.TabPages.AddRange(new[] { categoriesPage, rulesPage, shortcutsPage, cleaningPage, logPage, aboutPage });
+        tabs.TabPages.AddRange(new[] { categoriesPage, rulesPage, shortcutsPage, cleaningPage, logPage, statisticsPage, aboutPage });
         tabs.SelectedIndexChanged += delegate { ShowTab(); };
         FormClosed += delegate { PauseKeys(false); };
         // Closing it only hides it: built once, it opens again at once (Reopen). It really closes only
@@ -163,8 +169,8 @@ partial class SwitchForm : Form
         Controls.Add(banner);   // under the header, over the tabs
         Controls.Add(top);
         Controls.Add(warning);
-        Controls.Add(bottom);
-        mainScreen.AddRange(new[] { tabs, top, warning, bottom });
+        Controls.Add(switchBar);
+        mainScreen.AddRange(new[] { tabs, top, warning, switchBar });
 
         // once the window is laid out and the panels have a real width, they can be given their limits
         Load += delegate
@@ -178,7 +184,7 @@ partial class SwitchForm : Form
         Ui.HandCursors(this);
         FillBrowsers();
         Reload();
-        if (!IsDefaultBrowser || !Config.SetupDone) ShowSetup();
+        if (!Config.Paused && (!IsDefaultBrowser || !Config.SetupDone)) ShowSetup();
         Shown += delegate { BuildTheRestQuietly(); };
         // the update banner follows the updater, and the window and the setup screen coming and going
         Action updated = ShowBanner;
@@ -208,7 +214,7 @@ partial class SwitchForm : Form
     {
         Reload();
         // as a newly made window would: the setup screen from its start, or the main screen
-        if (!IsDefaultBrowser || !Config.SetupDone) ShowSetup();
+        if (!Config.Paused && (!IsDefaultBrowser || !Config.SetupDone)) ShowSetup();
         else if (setup != null && setup.Visible) LeaveSetup();
         CheckDefault();
         ShowTab();
@@ -232,15 +238,30 @@ partial class SwitchForm : Form
     // The top: where links go right now.
     Control Header()
     {
-        var panel = new Panel { Dock = DockStyle.Top, Height = 62, BackColor = SystemColors.Window };
+        var panel = new Panel { Dock = DockStyle.Top, Height = 62, BackColor = Ui.Bar };
         headerIcon = new PictureBox { Left = 16, Top = 14, Size = new Size(32, 32), SizeMode = PictureBoxSizeMode.Zoom };
-        caption = new Label { Left = 58, Top = 9, AutoSize = true, ForeColor = SystemColors.GrayText };
-        header = new Label { Left = 58, Top = 26, AutoSize = true, Font = new Font("Segoe UI", 12F, FontStyle.Bold) };
+        caption = new Label { Left = 58, Top = 9, Height = 18, AutoEllipsis = true, ForeColor = Ui.Muted };
+        header = new Label { Left = 58, Top = 26, Height = 27, AutoEllipsis = true, ForeColor = Ui.Ink, Font = new Font("Segoe UI", 14F, FontStyle.Bold) };
+        pause = Ui.Button("Pause LinkPilot", delegate
+        {
+            Config.Paused = !Config.Paused;
+            Save();
+            Reload();
+        });
+        pause.AutoSize = false;
+        pause.Size = new Size(116, Ui.ButtonHeight);
+        pause.Top = 17;
+        panel.Resize += delegate
+        {
+            pause.Left = panel.ClientSize.Width - pause.Width - 16;
+            caption.Width = header.Width = Math.Max(0, pause.Left - header.Left - 12);
+        };
 
         panel.Controls.Add(headerIcon);
         panel.Controls.Add(caption);
         panel.Controls.Add(header);
-        panel.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = SystemColors.ControlLight });
+        panel.Controls.Add(pause);
+        panel.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = Ui.Line });
         return panel;
     }
 
@@ -318,7 +339,7 @@ partial class SwitchForm : Form
     void ShowBanner()
     {
         if (banner == null || !Visible) return;
-        banner.Visible = Updater.UpdateWaiting && !Updater.BannerClosed && !(setup != null && setup.Visible);
+        banner.Visible = !Config.Paused && Updater.UpdateWaiting && !Updater.BannerClosed && !(setup != null && setup.Visible);
         if (banner.Visible) banner.Fill();
     }
 
@@ -373,7 +394,7 @@ partial class SwitchForm : Form
 
     void ShowTab()
     {
-        PauseKeys(tabs.SelectedTab == shortcutsPage);
+        UpdateShortcutCapture();
         Build(tabs.SelectedTab);
         if (tabs.SelectedTab == shortcutsPage)   // now that the dock has let go of its keys
             foreach (var page in shortcutsPage.Controls.OfType<ShortcutsPage>()) page.CheckAgain();
@@ -387,6 +408,7 @@ partial class SwitchForm : Form
                         : page == shortcutsPage ? new ShortcutsPage(ShortcutFree, () => { Save(); Reload(); })
                         : page == cleaningPage ? new CleaningPage(Save)
                         : page == logPage ? new LogPage(Save)
+                        : page == statisticsPage ? new StatisticsPage()
                         : (Control)new AboutPage(Save, ShowSetup, ShowGuide);
         page.SuspendLayout();
         foreach (var old in page.Controls.Cast<Control>().ToList()) old.Dispose();
@@ -421,8 +443,12 @@ partial class SwitchForm : Form
         foreach (Control child in c.Controls) MakeReal(child);
     }
 
-    // While the Shortcuts tab is open the dock lets go of its keys, so pressing one records it here
-    // instead of switching.
+    // Release the global shortcuts while their editor or the guide is in the foreground.
+    void UpdateShortcutCapture()
+    {
+        PauseKeys(windowActive && (setup != null && setup.Visible ? guideStep == 6 : tabs.SelectedTab == shortcutsPage));
+    }
+
     void PauseKeys(bool pause)
     {
         if (pause == keysPaused) return;
@@ -528,6 +554,8 @@ partial class SwitchForm : Form
         if (categoryList.SelectedIndex < 0 && categoryList.Items.Count > 0) categoryList.SelectedIndex = 0;
 
         ShowHeader();
+        ShowBanner();
+        switchBar.Visible = !Config.Paused;
 
         // one button per category, with its icon; the live one filled blue. Clicking it only closes
         // the window, as switching does.
@@ -537,11 +565,11 @@ partial class SwitchForm : Form
             if (was != null && was.Image != null) was.Image.Dispose();
             old.Dispose();
         }
-        if (Config.Categories.Count > 0)
+        if (Config.Categories.Count > 0 && !Config.Paused)
         {
             switchRow.Controls.Add(new Label { Text = "Switch to:", AutoSize = true, Margin = new Padding(0, 9, 8, 0) });
         }
-        foreach (var c in Config.Categories)
+        foreach (var c in Config.Categories.Where(c => !Config.Paused))
         {
             var cat = c;
             var b = new Button { Text = c.Name, Height = 32, AutoSize = true, Padding = new Padding(6, 0, 8, 0), Margin = new Padding(0, 0, 6, 0),
@@ -574,6 +602,15 @@ partial class SwitchForm : Form
     // are in use), or the original browser.
     void ShowHeader()
     {
+        pause.Text = Config.Paused ? "Resume LinkPilot" : "Pause LinkPilot";
+        if (Config.Paused)
+        {
+            caption.Text = IsDefaultBrowser ? "Links go straight to " + Program.OriginalBrowserName() : "Links go straight to your default browser";
+            header.Text = "LinkPilot is paused";
+            if (headerIcon.Image != null) headerIcon.Image.Dispose();
+            using (var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath)) headerIcon.Image = icon.ToBitmap();
+            return;
+        }
         int ticked = Config.Rules.Count(r => r.On);
         var live = Config.Current();
         var shown = live;
@@ -818,7 +855,7 @@ partial class SwitchForm : Form
 
     void SwitchTo(Category c)
     {
-        if (c == null) return;
+        if (Config.Paused || c == null) return;
         if (c.Exe.Length == 0)
         { MessageBox.Show(this, "“" + c.Name + "” has no browser yet. Pick one on the right first."); return; }
         Config.Active = c.Name;

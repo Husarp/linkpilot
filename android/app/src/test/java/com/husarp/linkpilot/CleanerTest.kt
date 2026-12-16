@@ -79,6 +79,18 @@ class CleanerTest {
     @Test fun temuShareLinkNewParts() = assertEquals("https://www.temu.com/goods.html?goods_id=601099",
         clean("https://www.temu.com/goods.html?goods_id=601099&refer_share_id=a&refer_share_channel=copy&from_share=1"))
     @Test fun wikipediaShare() = assertEquals("https://en.wikipedia.org/wiki/Link", clean("https://en.wikipedia.org/wiki/Link?wprov=sfla1"))
+    @Test fun newClickIdsPreserveUnknownParameters() = assertEquals("https://shop.example/p?pi=keep&xmt=keep&itsct=keep",
+        clean("https://shop.example/p?ScCid=a&pi=keep&pjclid=b&xmt=keep&itsct=keep"))
+    @Test fun spotifyAndThreadsShareParameters() {
+        assertEquals("https://open.spotify.com/playlist/list", clean("https://open.spotify.com/playlist/list?pi=a"))
+        assertEquals("https://www.threads.net/@example/post/ABC?keep=1#part",
+            clean("https://www.threads.net/@example/post/ABC?xmt=a&keep=1#part"))
+    }
+    @Test fun appleShareParametersKeepTrackAndLanguage() {
+        assertEquals("https://music.apple.com/us/album/demo/1?i=2",
+            clean("https://music.apple.com/us/album/demo/1?itsct=a&i=2&itscg=b"))
+        assertEquals("https://tv.apple.com/movie/demo?l=pl", clean("https://tv.apple.com/movie/demo?itscg=a&l=pl&itsct=b"))
+    }
     @Test fun affiliateLink() = assertEquals("https://www.example.com/p",
         clean("https://click.linksynergy.com/deeplink?id=x&mid=1&murl=https%3A%2F%2Fwww.example.com%2Fp"))
     @Test fun ebayRover() = assertEquals("https://www.ebay.com/itm/123",
@@ -98,6 +110,36 @@ class CleanerTest {
         Cleaner.apply("https://www.google.com/url?q=https%3A%2F%2Fexample.org%2Fa%3Futm_source%3Dx%26id%3D7", on).changes)
     @Test fun plusSignKept() = assertEquals("https://example.org/?q=a+b",
         clean("https://www.google.com/url?q=https%3A%2F%2Fexample.org%2F%3Fq%3Da%2Bb"))
+
+    @Test fun exceptionsMatchExactHostsUnlessSubdomainsAreSelected() {
+        val exact = Cleaner.Options(siteExceptions = listOf(Cleaner.SiteException("example.org", false)))
+        val wider = Cleaner.Options(siteExceptions = listOf(Cleaner.SiteException("example.org", true)))
+        val root = "https://EXAMPLE.org./article?utm_source=chat#intro"
+        val subdomain = "https://news.example.org/article?utm_source=chat"
+        assertEquals(root, clean(root, exact))
+        assertEquals("https://news.example.org/article", clean(subdomain, exact))
+        assertEquals(subdomain, clean(subdomain, wider))
+        assertEquals("https://notexample.org/article", clean("https://notexample.org/article?utm_source=chat", wider))
+    }
+
+    @Test fun matchingRedirectDestinationLeavesTheEntireOriginalLinkAlone() {
+        val original = "https://www.google.com/url?q=https%3A%2F%2Fexample.org%2Fa%3Futm_source%3Dx&fbclid=outer"
+        val options = Cleaner.Options(siteExceptions = listOf(Cleaner.SiteException("example.org", false)))
+        val result = Cleaner.apply(original, options)
+        assertEquals(original, result.url)
+        assertEquals("", result.changes)
+        val outer = Cleaner.Options(siteExceptions = listOf(Cleaner.SiteException("google.com", true)))
+        assertEquals(original, clean(original, outer))
+    }
+
+    @Test fun exceptionsNormalizeInternationalHostnames() {
+        assertEquals("xn--bcher-kva.example", Cleaner.exceptionHost(" BÜCHER.example. "))
+        val options = Cleaner.Options(siteExceptions = listOf(Cleaner.SiteException("xn--bcher-kva.example", false)))
+        val link = "https://bücher.example/?utm_source=chat"
+        assertEquals(link, clean(link, options))
+        assertEquals(null, Cleaner.exceptionHost("example.org/path"))
+        assertEquals(null, Cleaner.exceptionHost("*.example.org"))
+    }
 
     @Test fun addressRules() {
         assertTrue(Router.hasAddress("github.com", "https://gist.github.com/x"))

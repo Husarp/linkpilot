@@ -11,11 +11,14 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +36,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -59,6 +63,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -110,14 +116,15 @@ fun PageTitle(text: String, line: String? = null) {
 @Composable
 fun SectionCard(title: String, line: String? = null, info: List<String>? = null, content: @Composable ColumnScope.() -> Unit) {
     var open by rememberSaveable(title) { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    if (info != null) Icon(Icons.Outlined.Info, if (open) "Less" else "More about this",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 6.dp).clip(CircleShape).clickable { open = !open }.padding(4.dp).size(20.dp))
+                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                    if (info != null) IconButton(onClick = { open = !open }) {
+                        Icon(Icons.Outlined.Info, if (open) "Hide details" else "Show details", tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
                 if (line != null) Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -130,7 +137,7 @@ fun SectionCard(title: String, line: String? = null, info: List<String>? = null,
 // The longer explanation: one point per line, its first words ("Offline:") in bold.
 @Composable
 fun InfoBox(points: List<String>) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp)).padding(14.dp),
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.medium).padding(12.dp),
            verticalArrangement = Arrangement.spacedBy(8.dp)) {
         points.forEach { point ->
             val colon = point.indexOf(": ")
@@ -149,13 +156,14 @@ fun InfoBox(points: List<String>) {
 
 @Composable
 fun SwitchRow(title: String, text: String, on: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { change(!on) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Switch, onValueChange = change)
+        .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = on, onCheckedChange = change)
+        Switch(checked = on, onCheckedChange = null)
     }
 }
 
@@ -215,8 +223,16 @@ fun HomeTab(m: Model, makeDefault: () -> Unit, openSettings: () -> Unit, showSet
     var removing by remember { mutableStateOf<Category?>(null) }   // asked first - there is no undo
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { PageTitle("LinkPilot", "Which browser each link opens in") }
-        if (Updates.showBanner(ctx)) item { UpdateBanner() }
+        item { PageTitle("LinkPilot") }
+        item {
+            SectionCard(if (store.paused) "LinkPilot is paused" else "LinkPilot is on") {
+                SwitchRow("Pause LinkPilot", "Pass links through unchanged and stop shortcuts and logging", store.paused) {
+                    store.paused = it
+                    m.changed()
+                }
+            }
+        }
+        if (!store.paused && Updates.showBanner(ctx)) item { UpdateBanner() }
         if (Profiles.isWorkCopy(ctx)) item {
             val passes = Profiles.relayTarget(ctx) != null
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
@@ -231,7 +247,7 @@ fun HomeTab(m: Model, makeDefault: () -> Unit, openSettings: () -> Unit, showSet
                 }
             }
         }
-        item {
+        if (!store.paused) item {
             if (isDefault) {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -255,7 +271,7 @@ fun HomeTab(m: Model, makeDefault: () -> Unit, openSettings: () -> Unit, showSet
                 }
             }
         }
-        item {
+        if (!store.paused) item {
             SectionCard("Links open in", "Tap a category to make it live", info = listOf(
                 "Category: a name (Work, Home...) and the browser its links open in.",
                 "Live: the category links go to, unless a rule says otherwise.",
@@ -544,6 +560,7 @@ fun RulesTab(m: Model) {
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { PageTitle("Link rules", "Send some links to their own category") }
+        item { RulePreviewCard(m) }
         item {
             SectionCard("Rules", "From an app, to an address, or with a keyword", info = listOf(
                 "Order: the first rule that matches decides - rules win over the live category.",
@@ -604,6 +621,98 @@ fun RulesTab(m: Model) {
             }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } })
     } }
+}
+
+private data class RoutingPreview(val opensIn: String, val why: String, val url: String)
+
+@Composable
+private fun RulePreviewCard(m: Model) {
+    val ctx = LocalContext.current
+    var link by rememberSaveable { mutableStateOf("") }
+    var source by rememberSaveable { mutableStateOf("") }
+    var picking by remember { mutableStateOf(false) }
+    var preview by remember(m.tick) { mutableStateOf<RoutingPreview?>(null) }
+    val url = link.trim()
+    val valid = Cleaner.isWebLink(url) && Cleaner.hostOf(url) != null && url.none { it.isWhitespace() }
+    SectionCard("Test a link") {
+        OutlinedTextField(link, { link = it; preview = null }, modifier = Modifier.fillMaxWidth(),
+                          label = { Text("Link") }, singleLine = true,
+                          isError = url.isNotEmpty() && !valid,
+                          supportingText = if (url.isNotEmpty() && !valid) {
+                              { Text("Enter a full link starting with https:// or http://") }
+                          } else null)
+        Column {
+            Text("Source app", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (source.isEmpty()) "No source app" else m.appLabel(source), modifier = Modifier.weight(1f))
+                Icon(Icons.Default.KeyboardArrowDown, null)
+            }
+        }
+        Button(onClick = { preview = previewRouting(ctx, m.store, url, source) }, enabled = valid) { Text("Preview routing") }
+        preview?.let { result ->
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Opens in", style = MaterialTheme.typography.labelMedium)
+                    Text(result.opensIn, style = MaterialTheme.typography.titleMedium)
+                    Text(result.why, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Detail("Link sent to the browser", result.url)
+        }
+    }
+    if (picking) PreviewSourceDialog(m, close = { picking = false }) { key ->
+        source = key
+        preview = null
+        picking = false
+    }
+}
+
+private fun previewRouting(ctx: Context, store: Store, url: String, source: String): RoutingPreview {
+    val (pkg, profile) = Profiles.splitKey(source)
+    if (!Browsers.isDefault(ctx)) {
+        val browser = Browsers.currentDefault(ctx)?.let { Browsers.label(ctx, it) } ?: "Android link handler"
+        return RoutingPreview(browser, "LinkPilot is not your default browser", url)
+    }
+    if (store.paused) {
+        val browser = if (profile != null && Profiles.user(ctx, profile) != null) "Original browser in work profile"
+                      else Browsers.unchangedTargets(ctx, store).firstOrNull()?.let { Browsers.label(ctx, it) } ?: "No browser available"
+        return RoutingPreview(browser, "LinkPilot is paused", url)
+    }
+    if (profile == null && Profiles.relayTarget(ctx) != null)
+        return RoutingPreview("LinkPilot in personal profile", "The personal profile decides where the link opens", url)
+    val plan = Router.plan(ctx, store, url, pkg.ifEmpty { null }, profile)
+    val destination = plan.choice.category?.let { "${it.name} · ${Browsers.label(ctx, it)}" }
+    val fallback = if (destination == null && Browsers.all(ctx).isEmpty()) "No browser available" else "Android browser chooser"
+    return RoutingPreview(destination ?: fallback, plan.choice.why, plan.cleaned.url)
+}
+
+@Composable
+private fun PreviewSourceDialog(m: Model, close: () -> Unit, select: (String) -> Unit) {
+    var search by rememberSaveable { mutableStateOf("") }
+    val apps = m.ruleApps
+    val visible = remember(apps, search) {
+        apps.orEmpty().filter { it.label.contains(search.trim(), ignoreCase = true) || it.pkg.contains(search.trim(), ignoreCase = true) }
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Source app") },
+        text = {
+            Column(Modifier.height((LocalConfiguration.current.screenHeightDp * 0.55f).dp)) {
+                OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), label = { Text("Find an app") }, singleLine = true)
+                TextButton(onClick = { select("") }) { Text("No source app") }
+                if (apps == null) Text("Reading your apps…")
+                else if (visible.isEmpty()) Text("No apps match")
+                else LazyColumn(Modifier.weight(1f)) {
+                    items(visible, key = { Profiles.appKey(it.pkg, it.profile) }) { app ->
+                        val key = Profiles.appKey(app.pkg, app.profile)
+                        ListItem(headlineContent = { Text(app.label) },
+                                 leadingContent = { SmallIcon(remember(key) { m.appIcon(key) }) },
+                                 modifier = Modifier.clickable { select(key) })
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("Cancel") } })
 }
 
 @Composable
@@ -790,18 +899,27 @@ fun CleaningTab(m: Model) {
     val tried = Cleaner.apply(tryLink.trim(), options)
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { PageTitle("Link cleaning", "Tracking taken out of links") }
+        item { PageTitle("Link cleaning") }
         item {
-            SectionCard("Opened links", "Links you tap, before they open", info = listOf(
+            SectionCard("Opened links", info = listOf(
                 "Tracking: parts that say where a click came from - utm_source, fbclid, YouTube's si, shops' own. The page " +
                     "is the same without them.",
                 "Redirects: middlemen such as google.com/url?q=... that learn where you go. The real link inside opens directly.",
-                "Safe: only known parts are removed, so links keep working. A short message says what was taken out.")) {
-                SwitchRow("Remove tracking", "utm_source, fbclid, si, shop tracking...", store.cleanOn) { store.cleanOn = it; m.changed() }
+                "The link log shows what was taken out.",
+                "LinkPilot cleans links it receives from other apps. Browsers handle the links you tap inside them.")) {
+                SwitchRow("Clean links before opening", "Remove tracking parts such as utm_source and fbclid", store.cleanOn) { store.cleanOn = it; m.changed() }
                 SwitchRow("Skip redirects", "google.com/url?q=... and 14 more", store.unwrapOn) { store.unwrapOn = it; m.changed() }
             }
         }
         item { CopiedLinksCard(m) }
+        item { SiteExceptionsCard(m) }
+        item {
+            SectionCard("Notifications") {
+                SwitchRow("Quiet mode", "Hide cleaning popups. Links still get cleaned and logged.", store.quietCleaning) {
+                    store.quietCleaning = it; m.changed()
+                }
+            }
+        }
         item {
             SectionCard("Try a link", "See what a link becomes") {
                 OutlinedTextField(value = tryLink, onValueChange = { tryLink = it }, label = { Text("A link") }, modifier = Modifier.fillMaxWidth())
@@ -811,6 +929,44 @@ fun CleaningTab(m: Model) {
             }
         }
         item { WhatGetsRemovedCard(m, options) }
+    }
+}
+
+@Composable
+private fun SiteExceptionsCard(m: Model) {
+    val store = m.store
+    var website by rememberSaveable { mutableStateOf("") }
+    var includeSubdomains by rememberSaveable { mutableStateOf(false) }
+    val host = Cleaner.exceptionHost(website)
+    val invalid = website.isNotBlank() && host == null
+    SectionCard("Site exceptions", "Open and copy links from these sites unchanged") {
+        OutlinedTextField(website, { website = it }, Modifier.fillMaxWidth(), label = { Text("Website") }, singleLine = true,
+                          isError = invalid, supportingText = if (invalid) {{ Text("Enter a hostname such as example.com") }} else null)
+        Row(Modifier.fillMaxWidth().toggleable(value = includeSubdomains, role = Role.Checkbox, onValueChange = { includeSubdomains = it })
+                .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = includeSubdomains, onCheckedChange = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Include subdomains")
+        }
+        Button(enabled = host != null, onClick = {
+            if (host != null) {
+                store.siteExceptions = (store.siteExceptions.filterNot { it.host == host } + Cleaner.SiteException(host, includeSubdomains))
+                    .sortedBy { it.host }
+                website = ""
+                includeSubdomains = false
+                m.changed()
+            }
+        }) { Text("Add exception") }
+        store.siteExceptions.forEach { exception ->
+            ListItem(
+                colors = cardItem,
+                headlineContent = { Text(exception.host, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = { Text(if (exception.includeSubdomains) "Includes subdomains" else "Exact host only") },
+                trailingContent = { TextButton(onClick = {
+                    store.siteExceptions = store.siteExceptions.filterNot { it.host == exception.host }
+                    m.changed()
+                }, modifier = Modifier.semantics { contentDescription = "Remove exception for ${exception.host}" }) { Text("Remove") } })
+        }
     }
 }
 
@@ -837,7 +993,10 @@ fun CopiedLinksCard(m: Model) {
         } else {
             Text("Not possible on Android 10-12 - use the button below, or the tile.", style = MaterialTheme.typography.bodyMedium)
         }
-        OutlinedButton(onClick = { Toast.makeText(ctx, Clipboard.cleanNow(ctx) ?: "", Toast.LENGTH_LONG).show(); m.changed() }) {
+        OutlinedButton(onClick = {
+            Clipboard.cleanNow(ctx)?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() }
+            m.changed()
+        }, enabled = !store.paused) {
             Text("Clean the copied link now")
         }
     }
@@ -951,7 +1110,105 @@ fun TickRow(title: String, text: String, on: Boolean, change: (Boolean) -> Unit)
 // ---- Log -------------------------------------------------------------------------------------------
 
 @Composable
-fun LogTab(m: Model) {
+fun ActivityTab(m: Model) {
+    var selected by rememberSaveable { mutableStateOf(0) }
+    Column {
+        TabRow(selectedTabIndex = selected, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+            Tab(selected = selected == 0, onClick = { selected = 0 }, text = { Text("Link log") })
+            Tab(selected = selected == 1, onClick = { selected = 1 }, text = { Text("Statistics") })
+        }
+        if (selected == 0) LogTab(m) else StatisticsTab(m)
+    }
+}
+
+@Composable
+private fun StatisticsTab(m: Model) {
+    m.tick
+    val entries = m.log
+    val statistics = remember(entries) { entries?.let(::LogStatistics) }
+    var breakdown by rememberSaveable { mutableStateOf(0) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { PageTitle("Statistics", "From the entries in your link log") }
+        if (statistics != null) {
+            item { Statistic("Links cleaned", statistics.cleaned, emphasized = true) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+                    Statistic("Opened", statistics.opened, Modifier.weight(1f).fillMaxHeight())
+                    Statistic("Cleaned before opening", statistics.openedClean, Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+                    Statistic("Cleaned copies", statistics.copiedClean, Modifier.weight(1f).fillMaxHeight())
+                    Statistic("Links with redirects skipped", statistics.redirected, Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+        }
+        if (statistics != null) {
+            val rows = when (breakdown) {
+                0 -> statistics.trackers
+                1 -> statistics.sites
+                else -> statistics.sourceApps
+            }
+            item {
+                TabRow(selectedTabIndex = breakdown, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                    listOf("Trackers", "Sites", "Source apps").forEachIndexed { index, label ->
+                        Tab(selected = breakdown == index, onClick = { breakdown = index }, text = { Text(label) })
+                    }
+                }
+            }
+            if (rows.isEmpty()) item { Text("No cleaned links in this breakdown.") }
+            else {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(listOf("Tracker", "Site", "Source app")[breakdown], style = MaterialTheme.typography.labelMedium)
+                        Text("Links affected", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                items(rows, key = { "$breakdown:${it.first}" }) { (name, count) ->
+                    val label = when {
+                        breakdown != 2 -> name
+                        name.isEmpty() -> "Unknown source"
+                        else -> m.appLabel(name)
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (breakdown == 2 && name.isNotEmpty()) SmallIcon(remember(name) { m.appIcon(name) })
+                        Text(label, Modifier.weight(1f).padding(end = 8.dp), overflow = TextOverflow.Ellipsis, maxLines = 1)
+                        Text(java.text.NumberFormat.getIntegerInstance().format(count))
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+        item {
+            val status = when {
+                entries == null -> "Reading link log…"
+                m.store.paused -> "LinkPilot is paused. Only existing entries are counted."
+                !m.store.logOn -> "Link logging is off. Only existing entries are counted."
+                entries.isEmpty() -> "No link activity logged yet."
+                else -> null
+            }
+            if (status != null) Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun Statistic(label: String, count: Int, modifier: Modifier = Modifier, emphasized: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val surface = if (emphasized) colors.primaryContainer else colors.surfaceContainerLow
+    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = surface),
+         border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(java.text.NumberFormat.getIntegerInstance().format(count), style = MaterialTheme.typography.headlineMedium,
+                 color = if (emphasized) colors.onPrimaryContainer else colors.onSurface, fontWeight = FontWeight.SemiBold)
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun LogTab(m: Model) {
     m.tick
     val ctx = LocalContext.current
     val store = m.store
@@ -973,7 +1230,7 @@ fun LogTab(m: Model) {
                 if (m.log != null && entries.isEmpty() && store.logOn)
                     Text("Tap a link in any app - it shows here.", style = MaterialTheme.typography.bodyMedium,
                          color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { clearing = true }, enabled = entries.isNotEmpty()) { Text("Clear log") }
+                if (entries.isNotEmpty()) TextButton(onClick = { clearing = true }) { Text("Clear log") }
             }
         }
         days.forEach { (day, list) ->
@@ -1008,6 +1265,7 @@ private fun dayName(day: String): String {
 }
 
 // One link: the app it came from, the site, the time, where it went - and, opened, all of it.
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LogRow(m: Model, e: LogEntry, cats: List<Category>, expanded: Boolean, toggle: () -> Unit) {
     val ctx = LocalContext.current
@@ -1042,19 +1300,22 @@ fun LogRow(m: Model, e: LogEntry, cats: List<Category>, expanded: Boolean, toggl
             }
             if (expanded) {
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                Detail("Link", e.opened)
-                if (e.asked != e.opened) Detail("It came as", e.asked)
+                val changed = e.asked != e.opened
+                Detail(if (copied) "Copied link" else "Opened link", e.opened)
+                if (changed) Detail("Original link", e.asked)
                 if (e.changes.isNotEmpty()) Detail("Taken out", e.changes.removePrefix("removed "))
                 Detail(if (copied) "What happened" else "Why there", e.why)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { LinkActivity.reopen(ctx, e, original = false) }) {
+                        Text(if (changed) "Open clean link" else "Open link")
+                    }
+                    if (changed) OutlinedButton(onClick = { LinkActivity.reopen(ctx, e, original = true) }) {
+                        Text("Open original once")
+                    }
                     OutlinedButton(onClick = {
                         ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("link", e.opened))
                         Toast.makeText(ctx, "Link copied", Toast.LENGTH_SHORT).show()
-                    }) { Text("Copy link") }
-                    OutlinedButton(onClick = {   // through LinkPilot again: the rules and the live category decide
-                        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(e.opened)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        catch (_: Exception) { }
-                    }) { Text("Open again") }
+                    }) { Text(if (changed) "Copy clean link" else "Copy link") }
                 }
             }
         }

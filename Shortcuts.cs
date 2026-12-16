@@ -165,7 +165,13 @@ class HotkeyWindow : NativeWindow, IDisposable
 class KeyBox : TextBox
 {
     protected override bool IsInputKey(Keys keyData) { return true; }
-    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) { return false; }
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData != (Keys.Shift | Keys.F10)) return false;
+        if (ContextMenuStrip == null) return false;
+        ContextMenuStrip.Show(this, new Point(0, Height));
+        return true;
+    }
 }
 
 // The Shortcuts tab of the main window: click a box, press the keys; Clear empties one. Every change
@@ -181,6 +187,7 @@ class ShortcutsPage : UserControl
 
     readonly List<Line> lines = new List<Line>();
     readonly ToolTip hints = new ToolTip();
+    readonly ContextMenuStrip specialKeys = new ContextMenuStrip();
     readonly Func<string, bool> isFree;   // null when the dock is not running to ask
     readonly Action save;
     readonly TableLayoutPanel table;
@@ -216,7 +223,7 @@ class ShortcutsPage : UserControl
             "Anywhere: they work in every program while LinkPilot is in the dock.",
             "Suggested keys: filled in - tick Turn on. Change, untick or Reset each one.",
             "# Shortcut",
-            "Change it: click the box and press any key or combination - media keys and F13-F24 too.",
+            "Change it: press a key or combination in the box. Right-click the box or press Shift+F10 to pick a special key.",
             "A keyboard button shows nothing: give it F13-F24 in the keyboard's own software (Logi Options+).",
             "# In next / previous",
             "Ticked: Next and Previous step through these categories only.",
@@ -224,7 +231,7 @@ class ShortcutsPage : UserControl
             "Ticked: Next goes back to the category used before, so one press flips back. Keep pressing to go on through the rest, as Alt+Tab does.",
             "Unticked: Next and Previous go in list order.",
             "# Status",
-            "Says: ready, taken by another program, used twice, or types a character.",
+            "Says: ready, unavailable in Windows, used twice, or types a character.",
             "Types a character: allowed, but that character can't be typed while the shortcut is on - e.g. on a Polish keyboard Ctrl+Alt+A is AltGr+A, so typing ą would switch browsers instead.");
         table.Controls.Add(top, 0, row);
         table.SetColumnSpan(top, 6);
@@ -268,7 +275,9 @@ class ShortcutsPage : UserControl
                 () => Config.RulesKeyOn, v => Config.RulesKeyOn = v);
         body.Controls.Add(table);
         Controls.Add(body);
-        Controls.Add(Ui.PageHeader("Shortcuts", "Switch categories with a key, from any program.", help));
+        Controls.Add(Ui.PageHeader("Shortcuts", "Press a key in its box, or right-click to pick a special key.", help));
+        BuildSpecialKeysMenu();
+        Disposed += delegate { specialKeys.Dispose(); };
         UpdateLines();
         table.ResumeLayout();
     }
@@ -283,7 +292,9 @@ class ShortcutsPage : UserControl
                                     Margin = new Padding(3, 5, 14, 6) };
         active.CheckedChanged += delegate { setOn(active.Checked); save(); UpdateLines(); };
         hints.SetToolTip(active, "Ticked: this shortcut is in use. Unticked: its keys are kept, but pressing them does nothing.");
-        line.Box = new KeyBox { Width = 190, ReadOnly = true, Anchor = AnchorStyles.Left, BackColor = SystemColors.Window, Cursor = Cursors.Hand };
+        line.Box = new KeyBox { Width = 190, ReadOnly = true, Anchor = AnchorStyles.Left, BackColor = SystemColors.Window,
+                                Cursor = Cursors.Hand, ContextMenuStrip = specialKeys, Tag = line };
+        hints.SetToolTip(line.Box, "Press a key, or right-click to pick a special key.");
         var clear = Ui.Button("Clear", delegate { line.Set(""); save(); UpdateLines(); });
         clear.Margin = new Padding(6, 2, 3, 2);
         line.Reset = Ui.Button("Reset", delegate { line.Set(line.Default()); save(); UpdateLines(); });
@@ -309,6 +320,43 @@ class ShortcutsPage : UserControl
         lines.Add(line);
     }
 
+    void BuildSpecialKeysMenu()
+    {
+        var media = new ToolStripMenuItem("Media and volume");
+        AddSpecialKey(media.DropDownItems, "Play / pause", Keys.MediaPlayPause);
+        AddSpecialKey(media.DropDownItems, "Stop", Keys.MediaStop);
+        AddSpecialKey(media.DropDownItems, "Next track", Keys.MediaNextTrack);
+        AddSpecialKey(media.DropDownItems, "Previous track", Keys.MediaPreviousTrack);
+        AddSpecialKey(media.DropDownItems, "Mute", Keys.VolumeMute);
+        AddSpecialKey(media.DropDownItems, "Volume up", Keys.VolumeUp);
+        AddSpecialKey(media.DropDownItems, "Volume down", Keys.VolumeDown);
+
+        var launch = new ToolStripMenuItem("Browser and app buttons");
+        AddSpecialKey(launch.DropDownItems, "Browser back", Keys.BrowserBack);
+        AddSpecialKey(launch.DropDownItems, "Browser forward", Keys.BrowserForward);
+        AddSpecialKey(launch.DropDownItems, "Browser home", Keys.BrowserHome);
+        AddSpecialKey(launch.DropDownItems, "Browser search", Keys.BrowserSearch);
+        AddSpecialKey(launch.DropDownItems, "Mail", Keys.LaunchMail);
+        AddSpecialKey(launch.DropDownItems, "Media player", Keys.SelectMedia);
+        AddSpecialKey(launch.DropDownItems, "Launch app 1", Keys.LaunchApplication1);
+        AddSpecialKey(launch.DropDownItems, "Launch app 2", Keys.LaunchApplication2);
+
+        var functions = new ToolStripMenuItem("F13–F24");
+        for (Keys key = Keys.F13; key <= Keys.F24; key++) AddSpecialKey(functions.DropDownItems, key.ToString(), key);
+        specialKeys.Items.AddRange(new[] { media, launch, functions });
+        AddSpecialKey(specialKeys.Items, "Print Screen", Keys.PrintScreen);
+        AddSpecialKey(specialKeys.Items, "Pause", Keys.Pause);
+    }
+
+    void AddSpecialKey(ToolStripItemCollection items, string label, Keys key)
+    {
+        items.Add(label, null, delegate
+        {
+            var box = specialKeys.SourceControl;
+            if (box != null) SetKey((Line)box.Tag, Shortcut.Format(false, false, false, false, key));
+        });
+    }
+
     // Any key is taken as it is - with whatever of Ctrl, Alt, Shift and Win is held down. Whether it
     // is a wise choice is yours; the line says what it would get in the way of.
     void Record(Line line, Keys k, KeyEventArgs e)
@@ -317,16 +365,20 @@ class ShortcutsPage : UserControl
         e.Handled = true;
         if (k == Keys.ControlKey || k == Keys.Menu || k == Keys.ShiftKey || k == Keys.LWin || k == Keys.RWin ||
             k == Keys.None || k == Keys.ProcessKey || k == Keys.Packet) return;   // wait for the actual key
-        line.Set(Shortcut.Format(e.Control, e.Alt, e.Shift, Shortcut.WinDown(), k));
+        SetKey(line, Shortcut.Format(e.Control, e.Alt, e.Shift, Shortcut.WinDown(), k));
+    }
+
+    void SetKey(Line line, string shortcut)
+    {
+        line.Set(shortcut);
         save();
         UpdateLines();
     }
 
-    // Windows does not tell which program holds a shortcut - so the hover says what usually does.
+    // Windows can reserve a key itself or give it to another app.
     const string TakenHint =
-        "Another program running now has claimed these keys, so they would not reach LinkPilot.\n" +
-        "Windows does not say which program. Often: PowerToys, AutoHotkey, Discord, Steam,\n" +
-        "screenshot tools, or the graphics driver's overlay (NVIDIA, AMD).\n" +
+        "Windows could not register these keys. Windows may reserve the combination, or another app may be holding it.\n" +
+        "Common examples: PowerToys, AutoHotkey, Discord, Steam and screenshot tools.\n" +
         "Keyboard and mouse software that only presses the keys for you (Logi Options+) does not claim them.";
 
     // Checked again each time the tab is opened: it may have been built in the background while the
@@ -358,10 +410,10 @@ class ShortcutsPage : UserControl
             string problem =
                 all.Count(x => string.Equals(x, s, StringComparison.OrdinalIgnoreCase)) > 1 ? "used twice here" :
                 typed != null ? "types " + typed :
-                isFree != null && !isFree(s) ? "taken by another program" : null;
+                isFree != null && !isFree(s) ? "unavailable in Windows" : null;
             line.Status.Text = problem != null ? "⚠ " + problem : Config.ShortcutsOn ? "✓ ready" : "ready - tick Turn on";
-            hints.SetToolTip(line.Status, problem == "taken by another program" ? TakenHint : "");
-            line.Status.ForeColor = problem != null ? Color.DarkOrange : Config.ShortcutsOn ? Color.SeaGreen : SystemColors.GrayText;
+            hints.SetToolTip(line.Status, problem == "unavailable in Windows" ? TakenHint : "");
+            line.Status.ForeColor = problem != null ? Ui.Warn : Config.ShortcutsOn ? Ui.Ok : SystemColors.GrayText;
         }
         table.ResumeLayout();
     }

@@ -6,6 +6,11 @@ taken out on the way. Switch where links go with one tap on a Quick Settings til
 
 ## What it does
 
+- **Pause LinkPilot** — on Home. Links pass through unchanged, link logging stops, and the tiles and widgets pause until you resume.
+- **Statistics** — in Activity, beside Link log. Totals and breakdowns by tracker, site, and source app
+  come from the local log. When a link changed, **Open original once** opens its original address.
+- **Site exceptions and Quiet mode** — in Link cleaning. Exceptions keep chosen sites unchanged,
+  with optional subdomains. Quiet mode hides cleaning popups while cleaning and logging continue.
 - **Setup screen** — as on Windows: how it works and why it can be trusted, your choices (cleaning,
   with a real link shown before and after; the log), making it the default browser (Android's own
   question), and "You're all set". It shows on the first start and whenever LinkPilot is not the
@@ -44,6 +49,7 @@ taken out on the way. Switch where links go with one tap on a Quick Settings til
   (`invoices`), nor a parameter's name (`?invoice=1`) — the same as on Windows; while you type it, the
   dialog says how many of the links in your log it would match, and on which sites. *Use rules*
   switches them all off and on.
+  **Test a link** previews the browser, the routing reason, and the URL it would receive.
 - **Suggestions as you type a rule** — as on Windows: up to 8 sites under the address or keyword box,
   the ones in your link log first, then about 180 well-known ones (the same list as on Windows); only
   those that start with what you typed, or one of whose parts does (`re` → reddit.com, never

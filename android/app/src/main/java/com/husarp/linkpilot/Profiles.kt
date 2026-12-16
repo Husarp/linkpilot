@@ -136,7 +136,7 @@ object Profiles {
         try { launcher(ctx).getActivityList(pkg, user).isNotEmpty() } catch (_: Exception) { false }
 
     // Hands the link to LinkPilot in that profile, to open in this browser there.
-    fun open(activity: Activity, user: UserHandle, pkg: String, url: String): Boolean {
+    fun open(activity: Activity, user: UserHandle, pkg: String?, url: String): Boolean {
         if (Build.VERSION.SDK_INT < 30) return false
         return try {
             val cross = activity.getSystemService(CrossProfileApps::class.java)
@@ -162,6 +162,11 @@ class ProfileOpenActivity : Activity() {
         val url = intent?.data
         val pkg = intent?.getStringExtra(BROWSER)
         if (url != null && url.scheme.let { it == "http" || it == "https" }) {
+            if (pkg == null) {
+                Browsers.openUnchanged(this, url.toString())
+                finish()
+                return
+            }
             val view = Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try { startActivity(Intent(view).setPackage(pkg)) }
             catch (_: Exception) { try { startActivity(view) } catch (_: Exception) { } }   // that browser is gone: Android asks

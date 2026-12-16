@@ -27,6 +27,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -37,8 +38,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyProduct("LinkPilot")]
 [assembly: System.Reflection.AssemblyCompany("LinkPilot")]
 [assembly: System.Reflection.AssemblyDescription("Sends each link to the browser and profile you chose")]
-[assembly: System.Reflection.AssemblyVersion("4.6.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.7.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.7.0.0")]
 
 // ---- what we know about the machine ------------------------------------------------------------
 
@@ -302,12 +303,14 @@ static class Config
     // switch for all of them - in the window, the dock menu, and on its own shortcut. Off, every
     // link simply goes to the live category.
     public static bool RulesOn = true;
+    public static bool Paused;
     public static List<Rule> Rules = new List<Rule>();
     public static string RulesKey = "", RulesDefault = "";
     public static bool RulesKeyOn = true;
     // Link cleaning (Cleaner.cs): tracking parts removed, redirects skipped - both on to begin with.
     // The lists hold what you switched off, and the tracking parts you added ("name|sites").
-    public static bool CleanOn = true, UnwrapOn = true;
+    public static bool CleanOn = true, UnwrapOn = true, QuietCleaning;
+    public static readonly List<Cleaner.SiteException> CleanExceptions = new List<Cleaner.SiteException>();
     // Copied links cleaned on the clipboard too (CopiedLinks in Cleaner.cs) - off until turned on.
     public static bool CopyCleanOn;
     // The link log (LinkLog.cs), kept on this PC only.
@@ -331,6 +334,7 @@ static class Config
 
     // config.txt, one line each, so it can be read and edited by hand:
     //     active=Work
+    //     paused=on                              (pass links through to the original browser)
     //     shortcuts=off
     //     docktips=name            (or "switch": "Switch to Work")
     //     next=Ctrl+Alt+Space
@@ -351,6 +355,8 @@ static class Config
     //     log=on                                   (keep a log of links, link-log.txt; LinkLog.cs)
     //     clean=on                                 (remove tracking parts from links; Cleaner.cs)
     //     unwrap=on                                (skip redirects such as google.com/url?q=...)
+    //     clean-quiet=on                           (hide cleaning popups)
+    //     clean-except=example.com|subdomains       (omit |subdomains for the exact host only)
     //     clean-copied=off                         ("on": clean a link when it is copied, too)
     //     clean-off=si@youtube.com youtu.be open.spotify.com    (one line per part switched off)
     //     unwrap-off=google.*/url                  (one line per redirect switched off)
@@ -376,10 +382,10 @@ static class Config
         string text;
         try { text = File.ReadAllText(File_); } catch { return false; }
         Categories.Clear(); Active = ""; FallbackExe = ""; ShortcutsOn = false; NextKey = ""; PrevKey = ""; TipSwitchTo = false;
-        NextDefault = ""; PrevDefault = ""; NextOn = true; PrevOn = true; RulesOn = true; Rules.Clear();
+        NextDefault = ""; PrevDefault = ""; NextOn = true; PrevOn = true; RulesOn = true; Paused = false; Rules.Clear();
         SmartQueue = true; Recent.Clear();
         RulesKey = ""; RulesDefault = ""; RulesKeyOn = true; FileIconStyle = "page"; AskSort = "most";
-        CleanOn = true; UnwrapOn = true; CopyCleanOn = false; CleanOff.Clear(); UnwrapOff.Clear(); CleanAdded.Clear(); LogOn = true;
+        CleanOn = true; UnwrapOn = true; CopyCleanOn = false; QuietCleaning = false; CleanExceptions.Clear(); CleanOff.Clear(); UnwrapOff.Clear(); CleanAdded.Clear(); LogOn = true;
         CheckUpdates = true; LastVersion = ""; TaskbarButton = true; ClosedOnce = false; SetupDone = false;
         LastText = text;
         bool keysSeen = false, nextDefaultSeen = false, prevDefaultSeen = false, rulesKeySeen = false, setupSeen = false;
@@ -388,6 +394,7 @@ static class Config
             string line = raw.Trim();
             if (line.Length == 0 || line.StartsWith("#")) continue;
             if (line.StartsWith("active=", StringComparison.OrdinalIgnoreCase)) { Active = line.Substring(7).Trim(); continue; }
+            if (line.StartsWith("paused=", StringComparison.OrdinalIgnoreCase)) { Paused = line.Substring(7).Trim().Equals("on", StringComparison.OrdinalIgnoreCase); continue; }
             if (line.StartsWith("fallback=", StringComparison.OrdinalIgnoreCase)) { FallbackExe = line.Substring(9).Trim(); continue; }
             if (line.StartsWith("shortcuts=", StringComparison.OrdinalIgnoreCase)) { ShortcutsOn = line.Substring(10).Trim().ToLowerInvariant() == "on"; continue; }
             if (line.StartsWith("docktips=", StringComparison.OrdinalIgnoreCase)) { TipSwitchTo = line.Substring(9).Trim().ToLowerInvariant() == "switch"; continue; }
@@ -425,6 +432,14 @@ static class Config
             if (line.StartsWith("clean=", StringComparison.OrdinalIgnoreCase)) { CleanOn = line.Substring(6).Trim().ToLowerInvariant() != "off"; continue; }
             if (line.StartsWith("unwrap=", StringComparison.OrdinalIgnoreCase)) { UnwrapOn = line.Substring(7).Trim().ToLowerInvariant() != "off"; continue; }
             if (line.StartsWith("clean-copied=", StringComparison.OrdinalIgnoreCase)) { CopyCleanOn = line.Substring(13).Trim().ToLowerInvariant() == "on"; continue; }
+            if (line.StartsWith("clean-quiet=", StringComparison.OrdinalIgnoreCase)) { QuietCleaning = string.Equals(line.Substring(12), "on", StringComparison.OrdinalIgnoreCase); continue; }
+            if (line.StartsWith("clean-except=", StringComparison.OrdinalIgnoreCase))
+            {
+                var site = line.Substring(13).Split('|');
+                string host = Cleaner.ExceptionHost(site[0]);
+                if (host.Length > 0) CleanExceptions.Add(new Cleaner.SiteException(host, site.Length > 1 && site[1] == "subdomains"));
+                continue;
+            }
             if (line.StartsWith("clean-off=", StringComparison.OrdinalIgnoreCase)) { CleanOff.Add(line.Substring(10).Trim()); continue; }
             if (line.StartsWith("unwrap-off=", StringComparison.OrdinalIgnoreCase)) { UnwrapOff.Add(line.Substring(11).Trim()); continue; }
             if (line.StartsWith("clean-add=", StringComparison.OrdinalIgnoreCase)) { CleanAdded.Add(line.Substring(10).Trim()); continue; }
@@ -574,9 +589,13 @@ static class Config
         sb.AppendLine("check-updates=" + (CheckUpdates ? "on" : "off"));
         if (LastVersion.Length > 0) sb.AppendLine("version=" + LastVersion);
         sb.AppendLine("log=" + (LogOn ? "on" : "off"));
+        if (Paused) sb.AppendLine("paused=on");
         sb.AppendLine("clean=" + (CleanOn ? "on" : "off"));
         sb.AppendLine("unwrap=" + (UnwrapOn ? "on" : "off"));
         sb.AppendLine("clean-copied=" + (CopyCleanOn ? "on" : "off"));
+        if (QuietCleaning) sb.AppendLine("clean-quiet=on");
+        foreach (var site in CleanExceptions)
+            sb.AppendLine("clean-except=" + site.Host + (site.IncludeSubdomains ? "|subdomains" : ""));
         foreach (var x in CleanOff) sb.AppendLine("clean-off=" + x);
         foreach (var x in UnwrapOff) sb.AppendLine("unwrap-off=" + x);
         foreach (var x in CleanAdded) sb.AppendLine("clean-add=" + x);
@@ -624,8 +643,10 @@ static class Program
         Application.ThreadException += (s, e) => Note(e.Exception.ToString());
         Config.Load();
 
+        bool openOriginal = args.Length > 1 && args[0] == "--open-original";
         try
         {
+            if (openOriginal) { Open(args[1], true); return 0; }
             // no link: the dock (notification area), opening the window - or, at sign-in, just the dock
             if (args.Length == 0) { Tray.Run(true); return 0; }
             if (args[0] == "--tray") { Tray.Run(false); return 0; }
@@ -706,6 +727,7 @@ static class Program
                 using (var kp = new ShortcutsPage(null, () => { }))
                 using (var cp = new CleaningPage(() => { }))
                 using (var lp = new LogPage(() => { }))
+                using (var sp = new StatisticsPage())
                 using (var up = new AboutPage(() => { }, () => { }, () => { }))
                 using (var ap = new AppPicker())
                     sb.AppendLine("rules and shortcuts tabs built, app list built: " + ap.Text + " (" + AppCatalog.All.Count +
@@ -735,8 +757,8 @@ static class Program
                 string exe, extra, why;
                 string asked = args.Length > 1 ? args[1] : "", changes;
                 string from = args.Length > 3 && args[2] == "--from" ? args[3] : null;
-                string url = Cleaner.Apply(asked, out changes);
-                Resolve(url, from, out exe, out extra, out why);
+                Category chosen;
+                string url = RouteLink(asked, from, out exe, out extra, out why, out changes, out chosen);
                 File.WriteAllText(Path.Combine(Config.Dir, "dry-run.log"),
                     why + "\t" + exe + "\t" + extra + "\t" + url + "\t" + changes);
                 return 0;
@@ -747,7 +769,7 @@ static class Program
         catch (Exception ex)
         {
             Note(ex.ToString());
-            string url = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : null;
+            string url = openOriginal ? args[1] : args.Length > 0 && !args[0].StartsWith("--") ? args[0] : null;
             // A clicked link must still arrive somewhere, so it goes to whatever browser exists.
             // Without a link there is nothing to deliver - opening a browser anyway just looks like
             // the app "opens Firefox". If you clicked the app itself, it says what happened instead.
@@ -755,8 +777,17 @@ static class Program
             {
                 try
                 {
-                    if (Config.FallbackExe.Length > 0 && File.Exists(Config.FallbackExe)) Launch(Config.FallbackExe, "", url);
-                    else { var b = Machine.Browsers().FirstOrDefault(); if (b != null) Launch(b.Exe, "", url); }
+                    string changes = "";
+                    string cleaned = Config.Paused || openOriginal ? url : Cleaner.Apply(url, out changes);
+                    string exe = OriginalBrowserExe();
+                    if (exe.Length > 0)
+                    {
+                        Launch(exe, "", cleaned);
+                        if (!Config.Paused)
+                            LinkLog.Add(new LinkLog.Entry { When = DateTime.Now, Asked = url, Opened = cleaned, Changes = changes,
+                                                            Why = openOriginal ? "fallback (original link opened once)" : "fallback (routing error)", OpenedIn = BrowserName(exe) });
+                        if (changes.Length > 0) SayCleaned(changes);
+                    }
                 }
                 catch { }
             }
@@ -808,8 +839,21 @@ static class Program
         why = "fallback (first browser found)";
     }
 
+    public static string RouteLink(string url, string source, out string exe, out string extra, out string why,
+                                   out string changes, out Category chosen)
+    {
+        if (Config.Paused)
+        {
+            exe = OriginalBrowserExe(); extra = ""; why = "paused"; changes = ""; chosen = null;
+            return url;
+        }
+        string cleaned = Cleaner.Apply(url, out changes);
+        Resolve(cleaned, source, out exe, out extra, out why, out chosen);
+        return cleaned;
+    }
+
     // A browser by the name Windows gives it - "Mozilla Firefox" - or its file name.
-    static string BrowserName(string exe)
+    public static string BrowserName(string exe)
     {
         if (string.IsNullOrEmpty(exe)) return "(no browser)";
         var b = Machine.Browsers().FirstOrDefault(x => string.Equals(x.Exe, exe, StringComparison.OrdinalIgnoreCase));
@@ -819,32 +863,40 @@ static class Program
     // The browser that was the default before LinkPilot, by the name Windows gives it.
     public static string OriginalBrowserName()
     {
-        string exe = Config.FallbackExe;
-        if (exe.Length == 0 || !File.Exists(exe))
-        {
-            var first = Machine.Browsers().FirstOrDefault();
-            return first == null ? "none found" : first.Name;
-        }
-        var b = Machine.Browsers().FirstOrDefault(x => string.Equals(x.Exe, exe, StringComparison.OrdinalIgnoreCase));
-        return b != null ? b.Name : Path.GetFileNameWithoutExtension(exe);
+        string exe = OriginalBrowserExe();
+        return exe.Length == 0 ? "none found" : BrowserName(exe);
+    }
+
+    static string OriginalBrowserExe()
+    {
+        if (File.Exists(Config.FallbackExe)) return Config.FallbackExe;
+        var first = Machine.Browsers().FirstOrDefault();
+        return first == null ? "" : first.Exe;
     }
 
     // A link sent by a rule shows no note: the live category has not changed. A link that was
     // cleaned does - "Link cleaned", and what was taken out - once it is on its way.
-    public static void Open(string url)
+    public static void Open(string url, bool original = false)
     {
+        if (Config.Paused)
+        {
+            string browser = OriginalBrowserExe();
+            if (browser.Length > 0) Launch(browser, "", url);
+            return;
+        }
         string exe, extra, why;
         string source = Router.SourceApp();
         Router.Remember(source);
         string changes, asked = url;
-        url = Cleaner.Apply(url, out changes);     // redirects skipped, tracking removed - before the rules look
         Category chosen;
-        Resolve(url, source, out exe, out extra, out why, out chosen);
+        string routingUrl = RouteLink(url, source, out exe, out extra, out why, out changes, out chosen);
+        url = original ? asked : routingUrl;
+        if (original) changes = "";
         // Ask every time: a small window asks which category's browser (Ask.cs). Esc opens nothing -
         // the log still has the link, so Open again on the Link log tab can send it after all.
         if (chosen != null && chosen.IsAsk)
         {
-            chosen = AskForm.Pick(url, source);
+            chosen = AskForm.Pick(routingUrl, source);
             if (chosen == null)
             {
                 LinkLog.Add(new LinkLog.Entry { When = DateTime.Now, From = source ?? "", Asked = asked, Opened = url, Changes = changes,
@@ -853,27 +905,40 @@ static class Program
             }
             exe = chosen.Exe; extra = chosen.Args; why = chosen.Name + " (asked)";
         }
+        if (exe.Length > 0) Launch(exe, extra, url);
+        if (original && exe.Length > 0) why += " · original link opened once";
         LinkLog.Add(new LinkLog.Entry { When = DateTime.Now, From = source ?? "", Asked = asked, Opened = url, Changes = changes,
                                         Why = why, OpenedIn = chosen != null ? chosen.Name : BrowserName(exe) });
-        if (exe.Length > 0) Launch(exe, extra, url);
-        if (changes.Length > 0) SayCleaned(changes);
+        if (exe.Length > 0 && changes.Length > 0) SayCleaned(changes);
     }
 
     // The note is shown by this short-lived copy itself; it stays only until the note has faded.
     static void SayCleaned(string changes)
     {
-        using (var note = new Note())
+        if (Config.QuietCleaning) return;
+        try
         {
-            note.VisibleChanged += delegate { if (!note.Visible) Application.ExitThread(); };
-            note.Say("Link cleaned", changes, null);
-            Application.Run();
+            using (var note = new Note())
+            {
+                note.VisibleChanged += delegate { if (!note.Visible) Application.ExitThread(); };
+                note.Say("Link cleaned", changes, null);
+                Application.Run();
+            }
         }
+        catch (Exception ex) { Note(ex.ToString()); }
+    }
+
+    static string QuoteUrl(string url)
+    {
+        // Double backslashes before an embedded quote or the closing command-line quote.
+        return "\"" + Regex.Replace(url, @"(\\*)""|(\\+)$", match => match.Groups[1].Success
+            ? match.Groups[1].Value + match.Groups[1].Value + "\\\"" : match.Value + match.Value) + "\"";
     }
 
     public static void Launch(string exe, string profileArgs, string url)
     {
         string arguments = profileArgs ?? "";
-        if (!string.IsNullOrEmpty(url)) arguments = (arguments + " \"" + url.Replace("\"", "") + "\"").Trim();
+        if (!string.IsNullOrEmpty(url)) arguments = (arguments + " " + QuoteUrl(url)).Trim();
         var psi = new ProcessStartInfo(exe, arguments) { UseShellExecute = false };
         Process.Start(psi);
     }

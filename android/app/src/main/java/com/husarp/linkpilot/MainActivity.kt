@@ -21,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -62,12 +63,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -79,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -186,8 +188,10 @@ class MainActivity : ComponentActivity() {
     // going where they went.
     private fun makeFirstCategory() {
         val store = model.store
+        val previous = Browsers.currentDefault(this)
+        if (previous != null) store.originalBrowser = previous
         if (store.categories.isNotEmpty()) return
-        val pkg = Browsers.currentDefault(this) ?: Browsers.all(this).firstOrNull()?.pkg ?: return
+        val pkg = previous ?: Browsers.all(this).firstOrNull()?.pkg ?: return
         val name = Browsers.label(this, pkg)
         store.categories = listOf(Category(name, pkg))
         store.active = name
@@ -195,6 +199,7 @@ class MainActivity : ComponentActivity() {
 
     // Android asks the person to confirm - no app can make itself the default on its own.
     private fun makeDefault() {
+        Browsers.currentDefault(this)?.let { model.store.originalBrowser = it }
         if (Build.VERSION.SDK_INT >= 29) {
             val roles = getSystemService(RoleManager::class.java)
             if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_BROWSER) && !roles.isRoleHeld(RoleManager.ROLE_BROWSER)) {
@@ -211,30 +216,75 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// TrivioFlow design system 0.3.0, mapped to native Material components.
+private val linkPilotLight = lightColorScheme(
+    primary = Color(0xFF0369A1), onPrimary = Color.White,
+    primaryContainer = Color(0xFFE8F1F7), onPrimaryContainer = Color(0xFF1A1D21),
+    secondary = Color(0xFF4E5560), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFEEF0F2), onSecondaryContainer = Color(0xFF4E5560),
+    tertiary = Color(0xFF276A37), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFE3F3E6), onTertiaryContainer = Color(0xFF276A37),
+    background = Color.White, onBackground = Color(0xFF1A1D21),
+    surface = Color.White, onSurface = Color(0xFF1A1D21), onSurfaceVariant = Color(0xFF4E5560),
+    surfaceVariant = Color(0xFFF4F4F5), surfaceContainer = Color(0xFFFAFAFA),
+    surfaceContainerLow = Color.White, surfaceContainerHigh = Color(0xFFF4F4F5),
+    surfaceContainerHighest = Color(0xFFECECEE), surfaceContainerLowest = Color.White,
+    outline = Color(0xFF858B92), outlineVariant = Color(0xFFDEDFE0),
+    error = Color(0xFFA1332F), onError = Color.White,
+    errorContainer = Color(0xFFFBE7E6), onErrorContainer = Color(0xFFA1332F),
+)
+
+private val linkPilotDark = darkColorScheme(
+    primary = Color(0xFF38BDF8), onPrimary = Color(0xFF082F49),
+    primaryContainer = Color(0xFF21333D), onPrimaryContainer = Color(0xFFE6E8EA),
+    secondary = Color(0xFFADB3BA), onSecondary = Color(0xFF141619),
+    secondaryContainer = Color(0xFF23272C), onSecondaryContainer = Color(0xFFB3BAC1),
+    tertiary = Color(0xFF8DD39C), onTertiary = Color(0xFF141619),
+    tertiaryContainer = Color(0xFF19301F), onTertiaryContainer = Color(0xFF8DD39C),
+    background = Color(0xFF141517), onBackground = Color(0xFFE6E8EA),
+    surface = Color(0xFF141517), onSurface = Color(0xFFE6E8EA), onSurfaceVariant = Color(0xFFADB3BA),
+    surfaceVariant = Color(0xFF1B1C1F), surfaceContainer = Color(0xFF101113),
+    surfaceContainerLow = Color(0xFF18191C), surfaceContainerHigh = Color(0xFF1F2023),
+    surfaceContainerHighest = Color(0xFF26272B), surfaceContainerLowest = Color(0xFF101113),
+    outline = Color(0xFF6F7680), outlineVariant = Color(0xFF36373A),
+    error = Color(0xFFF1A19C), onError = Color(0xFF141619),
+    errorContainer = Color(0xFF3A1F1E), onErrorContainer = Color(0xFFF1A19C),
+)
+
+private val linkPilotShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp), small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(8.dp), large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(12.dp),
+)
+
 @Composable
 fun App(m: Model, makeDefault: () -> Unit, openSettings: () -> Unit) {
-    val ctx = LocalContext.current
-    val dark = isSystemInDarkTheme()
-    val colors = when {
-        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = colors) {
-        var setup by rememberSaveable { mutableStateOf(!m.store.setupDone || !m.isDefault) }
+    val colors = if (isSystemInDarkTheme()) linkPilotDark else linkPilotLight
+    MaterialTheme(colorScheme = colors, shapes = linkPilotShapes) {
+        var setup by rememberSaveable { mutableStateOf(!m.store.paused && (!m.store.setupDone || !m.isDefault)) }
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var guideStart by rememberSaveable { mutableIntStateOf(1) }   // 1: the whole setup; 5: only the short guide
         val tabs = listOf("Home" to Icons.Default.Home, "Shortcuts" to Icons.Default.Star, "Rules" to Icons.Default.List,
-                          "Cleaning" to Icons.Default.Build, "Log" to Icons.Default.DateRange)
+                          "Cleaning" to Icons.Default.Build, "Activity" to Icons.Default.DateRange)
         if (setup) Scaffold { pad ->
             Column(Modifier.padding(pad)) {
                 val done = { m.store.setupDone = true; setup = false; m.changed() }
                 SetupScreen(m, makeDefault, openSettings, guideStart, done) { i -> tab = i; done() }
             }
         } else Scaffold(bottomBar = {
-            NavigationBar {
-                tabs.forEachIndexed { i, (label, icon) ->
-                    NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(icon, null) }, label = { Text(label) })
+            Column {
+                HorizontalDivider()
+                NavigationBar(containerColor = colors.surfaceContainer, tonalElevation = 0.dp) {
+                    tabs.forEachIndexed { i, (label, icon) ->
+                        NavigationBarItem(
+                            selected = tab == i, onClick = { tab = i }, icon = { Icon(icon, null) }, label = { Text(label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = colors.primary, selectedTextColor = colors.primary,
+                                indicatorColor = colors.primaryContainer, unselectedIconColor = colors.onSurfaceVariant,
+                                unselectedTextColor = colors.onSurfaceVariant,
+                            ),
+                        )
+                    }
                 }
             }
         }) { pad ->
@@ -245,7 +295,7 @@ fun App(m: Model, makeDefault: () -> Unit, openSettings: () -> Unit) {
                     1 -> ShortcutsTab(m)
                     2 -> RulesTab(m)
                     3 -> CleaningTab(m)
-                    else -> LogTab(m)
+                    else -> ActivityTab(m)
                 }
             }
         }

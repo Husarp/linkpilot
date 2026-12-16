@@ -116,7 +116,7 @@ static class Updater
     // reached GitHub. Says nothing if it fails - that is almost always "no internet".
     public static void AutoCheck()
     {
-        if (!Config.CheckUpdates || Checking) return;
+        if (Config.Paused || !Config.CheckUpdates || Checking) return;
         if (LastReached != DateTime.MinValue && DateTime.Now >= LastReached && DateTime.Now - LastReached < TimeSpan.FromMinutes(5)) return;
         Ask(false);
     }

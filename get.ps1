@@ -67,8 +67,11 @@
         Say 'Building it with the C# compiler that is part of Windows...'
         $sources = Get-ChildItem $src -Filter '*.cs' | ForEach-Object { $_.FullName }
         $built = Join-Path $temp 'BrowserSwitch.exe'
+        $trayIcon = Join-Path $src 'assets\linkpilot-tray.ico'
+        $resources = @()
+        if (Test-Path -LiteralPath $trayIcon) { $resources += "/resource:$trayIcon,LinkPilot.Tray.ico" }
         $out = & $csc /nologo /target:winexe /optimize+ "/out:$built" "/win32icon:$(Join-Path $src 'BrowserSwitch.ico')" `
-                      /reference:System.Windows.Forms.dll /reference:System.Drawing.dll $sources
+                      /reference:System.Windows.Forms.dll /reference:System.Drawing.dll $resources $sources
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path $built)) { $out | ForEach-Object { Say "  $_" 'Red' }; throw 'The build failed.' }
 
         # 3. into place. A running LinkPilot holds its program file, and one from another folder

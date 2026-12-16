@@ -26,6 +26,27 @@ data class Rule(val on: Boolean, val byApp: Boolean, val shown: String, val matc
 class LogEntry(val time: String, val from: String, val openedIn: String, val why: String,
                val asked: String, val opened: String, val changes: String)
 
+internal class LogStatistics(entries: List<LogEntry>) {
+    private val openedEntries = entries.filter { it.openedIn != "(copied)" && it.openedIn != "(not opened)" && it.openedIn != "(no browser)" }
+    private val cleanedCopies = entries.filter { it.openedIn == "(copied)" && it.changes.isNotEmpty() }
+    private val cleanedEntries = openedEntries.filter { it.changes.isNotEmpty() } + cleanedCopies
+    val opened = openedEntries.size
+    val openedClean = cleanedEntries.size - cleanedCopies.size
+    val copiedClean = cleanedCopies.size
+    val cleaned = cleanedEntries.size
+    val redirected = cleanedEntries.count { it.changes.startsWith("skipped ") }
+
+    val trackers = counts(cleanedEntries.flatMap { entry ->
+        entry.changes.split("; ").firstOrNull { it.startsWith("removed ") }
+            ?.removePrefix("removed ")?.split(", ").orEmpty().map { it.lowercase() }.filter { it.isNotBlank() }.distinct()
+    })
+    val sites = counts(cleanedEntries.mapNotNull { Cleaner.hostOf(it.opened)?.removePrefix("www.")?.trimEnd('.') })
+    val sourceApps = counts(cleanedEntries.map { it.from })
+
+    private fun counts(names: List<String>) = names.groupingBy { it }.eachCount().toList()
+        .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+}
+
 // Everything LinkPilot keeps - on this phone only: the settings in the app's own preferences,
 // the link log in its own file.
 class Store(context: Context) {
@@ -67,8 +88,13 @@ class Store(context: Context) {
         })
 
     var rulesOn by flag("rulesOn", true)
+    var paused by flag("paused", false)
+    var originalBrowser: String?
+        get() = prefs.getString("originalBrowser", null)
+        set(value) = prefs.edit().putString("originalBrowser", value).apply()
     var cleanOn by flag("cleanOn", true)
     var unwrapOn by flag("unwrapOn", true)
+    var quietCleaning by flag("quietCleaning", false)
     var logOn by flag("logOn", true)
     // The setup screen has been seen (Finish or Skip). Until then the app opens on it; afterwards
     // only while LinkPilot is not the default browser - as on Windows.
@@ -97,7 +123,17 @@ class Store(context: Context) {
         get() = (prefs.getString("recentApps", "") ?: "").split('\n').filter { it.isNotBlank() }
         set(v) = prefs.edit().putString("recentApps", v.take(20).joinToString("\n")).apply()
 
-    fun cleanOptions() = Cleaner.Options(cleanOn, unwrapOn, partsOff, redirectsOff)
+    var siteExceptions: List<Cleaner.SiteException>
+        get() = objects("siteExceptions").mapNotNull { item ->
+            Cleaner.exceptionHost(item.optString("host"))?.let {
+                Cleaner.SiteException(it, item.optBoolean("includeSubdomains"))
+            }
+        }
+        set(value) = put("siteExceptions", value.map {
+            JSONObject().put("host", it.host).put("includeSubdomains", it.includeSubdomains)
+        })
+
+    fun cleanOptions() = Cleaner.Options(cleanOn, unwrapOn, partsOff, redirectsOff, siteExceptions)
 
     // The live category; the first one if the live one was removed.
     fun live(): Category? = categories.let { all -> all.firstOrNull { it.name == active } ?: all.firstOrNull() }
@@ -106,6 +142,7 @@ class Store(context: Context) {
     // the smart queue by recent use (NextQueue). A run of taps is kept in the settings, not in memory:
     // each tap may come to a tile or widget Android has only just started.
     fun step(by: Int): Category? {
+        if (paused) return null
         val all = categories
         if (all.isEmpty()) return null
         val names = all.map { it.name }
@@ -129,7 +166,7 @@ class Store(context: Context) {
     // ---- the link log: one line per link, the newest 300 ----
 
     fun addLog(from: String, openedIn: String, why: String, asked: String, opened: String, changes: String) {
-        if (!logOn) return
+        if (paused || !logOn) return
         try {
             val time = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(Date())
             val line = listOf(time, from, openedIn, why, asked, if (opened == asked) "" else opened, changes)

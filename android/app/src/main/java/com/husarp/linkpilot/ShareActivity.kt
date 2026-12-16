@@ -13,6 +13,8 @@ import android.widget.Toast
 class ShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val store = Store(this)
+        if (store.paused) { finish(); return }
         val text = intent?.getStringExtra(Intent.EXTRA_TEXT) ?: ""
         val link = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(text)?.value
         if (link == null) {
@@ -20,12 +22,11 @@ class ShareActivity : Activity() {
             finish()
             return
         }
-        val store = Store(this)
         val cleaned = Cleaner.apply(link, store.cleanOptions())
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("link", cleaned.url))
         val from = referrer?.takeIf { it.scheme == "android-app" }?.host ?: ""
         store.addLog(from, "(copied)", "shared - copied, not opened", link, cleaned.url, cleaned.changes)
-        Toast.makeText(this, if (cleaned.changes.isEmpty()) "Link copied - nothing to clean" else "Clean link copied - ${cleaned.changes}",
+        if (!store.quietCleaning) Toast.makeText(this, if (cleaned.changes.isEmpty()) "Link copied - nothing to clean" else "Clean link copied - ${cleaned.changes}",
                        Toast.LENGTH_LONG).show()
         finish()
     }

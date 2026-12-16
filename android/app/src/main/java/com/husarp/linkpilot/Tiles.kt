@@ -37,6 +37,15 @@ object Tiles {
 
     fun paint(service: TileService, kind: Kind) {
         val tile = service.qsTile ?: return
+        val store = Store(service)
+        if (store.paused) {
+            tile.label = service.getString(kind.label)
+            if (Build.VERSION.SDK_INT >= 29) tile.subtitle = "LinkPilot paused"
+            tile.icon = Icon.createWithResource(service, iconOf(service, kind))
+            tile.state = Tile.STATE_UNAVAILABLE
+            tile.updateTile()
+            return
+        }
         if (kind == clean) {   // not about categories: always the same
             tile.label = service.getString(kind.label)
             if (Build.VERSION.SDK_INT >= 29) tile.subtitle = kind.hint
@@ -45,7 +54,7 @@ object Tiles {
             tile.updateTile()
             return
         }
-        val live = Store(service).live()
+        val live = store.live()
         tile.label = live?.name ?: service.getString(R.string.app_name)
         if (Build.VERSION.SDK_INT >= 29) tile.subtitle = if (live == null) "No categories yet" else kind.hint
         tile.icon = Icon.createWithResource(service, iconOf(service, kind))
@@ -86,6 +95,7 @@ class NextTile : WatchingTile(Tiles.next) {
 class ChooseTile : WatchingTile(Tiles.choose) {
     override fun onClick() {
         val store = Store(this)
+        if (store.paused) return
         val cats = store.categories
         if (cats.isEmpty()) return
         val names = cats.map { "${it.name}  -  ${Browsers.label(this, it)}" }.toTypedArray()
@@ -93,7 +103,7 @@ class ChooseTile : WatchingTile(Tiles.choose) {
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Links open in")
             .setSingleChoiceItems(names, now) { d, i ->
-                store.active = cats[i].name
+                if (!store.paused) store.active = cats[i].name
                 d.dismiss()
                 Tiles.refresh(this)
             }

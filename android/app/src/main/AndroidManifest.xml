@@ -69,6 +69,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".OpenOriginalActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.LinkPilot.Invisible" />
+
         <!-- Share a link to it: the clean link is copied. -->
         <activity
             android:name=".ShareActivity"

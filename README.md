@@ -123,11 +123,13 @@ What it does, and what differs from Windows: [LinkPilot for Android](android/REA
   of ~175 popular apps to pick from, plus the programs on your PC.
 - **Ask every time** — a category that opens no browser of its own: each link it gets shows a small
   window next to the mouse asking which category to open it in.
-- **Link cleaning** — 314 tracking parts (`utm_source`, `fbclid`, YouTube's `si`, the shops' own…)
+- **Link cleaning** — 320 tracking parts (`utm_source`, `fbclid`, YouTube's `si`, the shops' own…)
   taken out of links, and 34 redirects (`google.com/url?q=…`, Outlook Safe Links, affiliate links)
   skipped, so links go straight to the page. If you like, a link you **copy** is cleaned too, so you
   paste the clean one.
 - **Link log** — every link: which app it came from, where it opened, and what was changed.
+- **Statistics** — how many logged links opened, were cleaned or skipped a redirect.
+- **Pause LinkPilot** — from the window or the dock menu. Links pass through unchanged to the original browser, and shortcuts, automatic cleaning and logging pause until you resume.
 - **A short guide** after the setup — your categories, how you switch, rules for your apps — each
   screen with a good answer filled in already. It can be taken again any time.
 - **Web page files** (`.htm`, `.html`) show the browser they will open in.
@@ -239,9 +241,9 @@ shortcuts**. They then work anywhere, as long as the dock is running.
   **Ctrl+Alt+W**, Home **Ctrl+Alt+H**, and so on.
 - **To change one:** click its box and press **any key** — alone or with Ctrl, Alt, Shift or Win.
   Special keys work too: media keys (play/pause, volume, next track), **F13–F24**, mail/calculator/
-  browser launch keys, Print Screen, Pause. **Clear** empties a line. While you record, Enter, Esc,
-  Tab and Backspace are recorded like any other key. While the tab is open the dock lets go of its
-  keys, so pressing one records it instead of switching.
+  browser launch keys, Print Screen, Pause. Right-click a shortcut box or press Shift+F10 there
+  to pick a special key directly. **Clear** empties a line. While you record, Enter, Esc,
+  Tab and Backspace are recorded like any other key. The dock lets go of its keys while the Shortcuts editor is in front.
 - **Active** — the tick in front of each name. Untick it to switch that one shortcut off: its keys
   are kept but do nothing, and other programs can use them again. The big *Turn on keyboard
   shortcuts* tick still switches all of them at once.
@@ -260,7 +262,9 @@ shortcuts**. They then work anywhere, as long as the dock is running.
 - **A keyboard button that shows nothing** when pressed is handled by the keyboard's own software
   (for Logitech: Logi Options+). Give it a keystroke there — F13 to F24 are ideal, since no keyboard
   has them and nothing else uses them — then record that.
-- **Each line says whether it will work:** *ready*, *taken by another program*, *used twice here*, or
+- The dock menu shows when Windows last delivered the **Next browser** shortcut, or if Windows could not register the key.
+  Use the menu's **Next browser** action to check switching separately from the keyboard.
+- **Each line says whether it will work:** *ready*, *unavailable in Windows*, *used twice here*, or
   *types something* — a plain **K** types k, so while it is a shortcut you could not type k anywhere.
   That is allowed; it is your choice. On Polish and many other keyboards **Ctrl+Alt is AltGr** —
   Ctrl+Alt+A types ą — so those are never *suggested*, and are flagged the same way if you pick one.
@@ -371,6 +375,8 @@ takes both out before the link is handed on:
   everything else in the link stays exactly as it was, so links keep working.
 - Both are on to begin with; every part and middleman has its own tick, and **Add a part…** adds
   your own. **Try a link** shows what any link becomes.
+- **Site exceptions** keep links from the sites you choose unchanged when opening or copying them.
+  You can include subdomains. **Quiet mode** hides cleaning popups while cleaning and logging continue.
 - **Clean copied links too** (off to begin with) — when you copy a link — YouTube's *Copy link*, a
   link from a chat — the same cleaning is done to it right away, so pasting gives the clean link. A
   short note says so, and it goes in the link log as *(copied)*. Only a copied link on its own is
@@ -391,11 +397,16 @@ does not look links up online.
 The **Link log** tab (also in the dock's right-click menu) lists every link LinkPilot handed
 on: when, which app it came from, where it opened and why ("Work — rule: comes from Signal"), and
 whether it was changed. Select one to see it in full — with the link as it came, if it was changed.
-**Copy link**, **Open again**, **Clear log**. The list updates by itself as links come in. A link left
-unopened in the *Ask every time* window shows as *(not opened)*; *Open again* sends it through again.
+**Open original once** opens a changed link with its original address, including any tracking.
+The list updates as links come in. A link left unopened in *Ask every time* shows as *(not opened)*.
+**Open again** sends it through again.
 
 The log stays on this computer only, in `link-log.txt` next to the program, and keeps the newest
 1000 links. **Keep a log of links** switches it off.
+
+**Statistics** breaks down cleaned links by tracker, destination site, and source app.
+In **Rules → Test a link**, paste a URL and optionally select a source app to preview the
+destination browser, the reason it was selected, and the URL it would receive.
 
 ## Updates
 
@@ -466,7 +477,8 @@ To set a category up: select it on the left, select a profile on the right, pres
 | **Uninstall LinkPilot.exe** | put there by the installer — what Settings → Apps runs to remove LinkPilot (the same window as the installer) |
 | `get.ps1` | the one-command installer and updater (see [Install](#install)) |
 | `build.cmd` | rebuilds the program |
-| `BrowserSwitch.ico` | the icon — two opposite arrows — built into the exe |
+| `BrowserSwitch.ico` | the main app icon built into the exe |
+| `assets/linkpilot-tray.ico` | the white link icon used in the Windows dock |
 | `LICENSE` | all rights reserved — free to use, not to copy, change, share or sell |
 
 ## config.txt

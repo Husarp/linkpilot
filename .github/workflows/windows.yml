@@ -28,6 +28,7 @@ jobs:
           $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           $files = Get-ChildItem -Path . -Filter *.cs | ForEach-Object { $_.FullName }
           & $csc /nologo /target:winexe /optimize+ /out:BrowserSwitch.exe /win32icon:BrowserSwitch.ico `
+            "/resource:assets/linkpilot-tray.ico,LinkPilot.Tray.ico" `
             /reference:System.Windows.Forms.dll /reference:System.Drawing.dll $files
           if ($LASTEXITCODE -ne 0) { throw "BUILD FAILED" }
 
@@ -78,6 +79,7 @@ jobs:
         run: |
           $p = Start-Process .\BrowserSwitch.exe '--selftest' -PassThru
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "BrowserSwitch --selftest did not finish" }
+          if ($p.ExitCode -ne 0) { throw "BrowserSwitch --selftest returned $($p.ExitCode)" }
           if (-not (Test-Path selftest.txt)) { throw "BrowserSwitch --selftest wrote nothing" }
           Get-Content selftest.txt
 

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="link_cleaned">Link cleaned</string>
     <string name="app_name">LinkPilot</string>
     <string name="share_label">Copy clean link</string>
     <string name="tile_next">Next browser</string>

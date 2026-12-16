@@ -3,12 +3,13 @@ package com.husarp.linkpilot
 import android.accessibilityservice.AccessibilityService
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Color
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -48,7 +49,7 @@ class CopyWatchService : AccessibilityService() {
         val preview = event.text.singleOrNull()?.toString()?.trim() ?: return
         if (preview.isEmpty() || preview.any { it.isWhitespace() } || !Cleaner.isWebLink(preview)) return   // not a copied link
         val store = Store(this)
-        if (!store.cleanCopiedAuto || Cleaner.apply(preview, store.cleanOptions()).changes.isEmpty()) return
+        if (store.paused || !store.cleanCopiedAuto || Cleaner.apply(preview, store.cleanOptions()).changes.isEmpty()) return
         if (preview.length < 400 && !preview.endsWith("…")) say(Clipboard.put(this, preview, auto = true))
         else readWithFocus()
     }
@@ -82,14 +83,22 @@ class CopyWatchService : AccessibilityService() {
     // it is in the background if its notifications are not allowed - and this always runs in the
     // background. It takes no touch and no focus, and goes after 2.5 seconds.
     private fun say(message: String?) {
-        if (message == null) return
+        if (message == null || Store(this).quietCleaning) return
         val dp = resources.displayMetrics.density
+        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val bubble = TextView(this).apply {
             text = message
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setPadding((18 * dp).toInt(), (12 * dp).toInt(), (18 * dp).toInt(), (12 * dp).toInt())
-            background = GradientDrawable().apply { cornerRadius = 24 * dp; setColor(0xEE303034.toInt()) }
+            setTextColor(if (dark) 0xFFE6E8EA.toInt() else 0xFF1A1D21.toInt())
+            textSize = 13f
+            maxLines = 2
+            maxWidth = (resources.displayMetrics.widthPixels - 32 * dp).toInt()
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = 8 * dp
+                setColor(if (dark) 0xFF1F2023.toInt() else 0xFFFFFFFF.toInt())
+                setStroke(dp.toInt().coerceAtLeast(1), if (dark) 0xFF6F7680.toInt() else 0xFF858B92.toInt())
+            }
         }
         val params = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,

@@ -11,17 +11,19 @@ using System.Windows.Forms;
 
 static class Ui
 {
-    // The colours, in one place.
-    public static readonly Color Accent = Color.FromArgb(0, 103, 192);
-    public static readonly Color AccentDark = Color.FromArgb(0, 90, 158);    // headings on a soft blue box
-    public static readonly Color Bar = Color.FromArgb(240, 240, 240);        // the strip along a window's bottom
-    public static readonly Color Picked = Color.FromArgb(204, 228, 247);     // a selected line
-    public static readonly Color Soft = Color.FromArgb(243, 247, 252);       // a box set apart: an example, a note
-    public static readonly Color HelpBack = Color.FromArgb(236, 243, 254);   // the (i)'s panel
-    public static readonly Color Ok = Color.FromArgb(16, 124, 65), OkBack = Color.FromArgb(232, 246, 237);
-    public static readonly Color Warn = Color.FromArgb(90, 60, 0), WarnBack = Color.FromArgb(255, 244, 206);
-    public static readonly Color Line = Color.FromArgb(235, 235, 235);       // thin lines between things
-    public static readonly Color Muted = Color.FromArgb(70, 70, 70);         // text under a choice
+    // TrivioFlow design system 0.3.0. Translucent tokens are composited on white for WinForms.
+    public static readonly Color Accent = Color.FromArgb(3, 105, 161);
+    public static readonly Color AccentDark = Color.FromArgb(7, 89, 133);
+    public static readonly Color Ink = Color.FromArgb(26, 29, 33);
+    public static readonly Color Bar = Color.FromArgb(250, 250, 250);
+    public static readonly Color Picked = Color.FromArgb(220, 234, 242);
+    public static readonly Color Soft = Color.FromArgb(244, 244, 245);
+    public static readonly Color HelpBack = Color.FromArgb(232, 241, 247);
+    public static readonly Color Ok = Color.FromArgb(39, 106, 55), OkBack = Color.FromArgb(227, 243, 230);
+    public static readonly Color Warn = Color.FromArgb(125, 82, 0), WarnBack = Color.FromArgb(252, 241, 214);
+    public static readonly Color Line = Color.FromArgb(236, 237, 237);
+    public static readonly Color LineStrong = Color.FromArgb(222, 223, 224);
+    public static readonly Color Muted = Color.FromArgb(78, 85, 96);
 
     // The sizes: the space inside every tab, between groups, and the height of buttons.
     public const int Edge = 12, Gap = 8, ButtonHeight = 28, BigButtonHeight = 34;
@@ -47,6 +49,7 @@ static class Ui
                              Font = new Font("Segoe UI", small ? 9F : 9.75F, FontStyle.Bold), BackColor = Accent, ForeColor = Color.White,
                              FlatStyle = FlatStyle.Flat };
         b.FlatAppearance.BorderSize = 0;
+        b.FlatAppearance.MouseOverBackColor = AccentDark;
         // turned off, it is grey - a flat button keeps its blue otherwise, and looks as if it would work
         b.EnabledChanged += delegate
         {

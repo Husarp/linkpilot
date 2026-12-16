@@ -227,7 +227,8 @@ object Updates {
     // in the work-profile copy - installing the update in the personal profile updates both.
     fun autoCheck(ctx: Context) {
         val app = ctx.applicationContext
-        if (!Store(app).checkUpdates || state.checking || Profiles.isWorkCopy(app)) return
+        val store = Store(app)
+        if (store.paused || !store.checkUpdates || state.checking || Profiles.isWorkCopy(app)) return
         if (!UpdateLogic.mayCheck(System.currentTimeMillis(), lastCheckMs)) return
         check(app, manual = false)
     }

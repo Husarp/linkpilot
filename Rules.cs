@@ -472,6 +472,7 @@ class RulesPage : UserControl
             "No match: the link goes to the live category.",
             "Off: untick one rule, or Use rules for all - also in the dock menu and on a shortcut.",
             "Edit: where a rule sends links, or its address - or double-click the rule.",
+            "Test a link shows its open browser, its matching rule and its final URL without opening or logging anything.",
             "Same app or address twice: you choose - replace the older rule, or keep it.",
             "# App rules",
             "Known by: the program file. Store apps may hide behind Windows - use an address rule for those.",
@@ -526,12 +527,94 @@ class RulesPage : UserControl
         up.Margin = new Padding(3, 15, 3, 3);
         side.Controls.Add(up);
         side.Controls.Add(SideButton("Move down", delegate { MoveRule(1); }));
+        var preview = SideButton("Test a link…", delegate { PreviewLink(); });
+        preview.Margin = new Padding(3, 15, 3, 3);
+        side.Controls.Add(preview);
 
         Controls.Add(list);
         Controls.Add(side);
         Controls.Add(top);
         Controls.Add(Ui.PageHeader("Rules", "Send links from some apps, sites or words to their own category.", help));
         Fill();
+    }
+
+    class PreviewSource
+    {
+        public string Exe;
+        public override string ToString()
+        {
+            if (Exe.Length == 0) return "No source app";
+            var known = AppCatalog.ForExe(Exe);
+            return known != null ? known.Name + " (" + Exe + ")" : Exe;
+        }
+    }
+
+    void PreviewLink()
+    {
+        using (var dialog = new Form { Text = "Test a link", ClientSize = new Size(500, 306),
+                                       StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+                                       MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, Font = Font, Padding = Ui.PagePadding })
+        {
+            var address = new TextBox { Dock = DockStyle.Top, AccessibleName = "Link" };
+            var source = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDown, AccessibleName = "Source app" };
+            source.Items.Add(new PreviewSource { Exe = "" });
+            var apps = Router.Recent().Concat(Config.Rules.Where(r => r.ByApp).SelectMany(r => r.Match.Split(';')))
+                             .Concat(AppCatalog.All.SelectMany(app => app.Exes.Split(';')))
+                             .Select(exe => exe.Trim()).Where(exe => exe.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+                             .Select(exe => new PreviewSource { Exe = exe }).OrderBy(app => app.ToString(), StringComparer.CurrentCultureIgnoreCase);
+            source.Items.AddRange(apps.ToArray());
+            source.SelectedIndex = 0;
+            var target = new Label { Dock = DockStyle.Top, Height = 32, Font = new Font(Font, FontStyle.Bold), ForeColor = Ui.Ink };
+            var reason = new Label { Dock = DockStyle.Top, Height = 34, ForeColor = Ui.Muted };
+            var final = new TextBox { Dock = DockStyle.Top, ReadOnly = true, AccessibleName = "Link sent to the browser" };
+            var finalLabel = new Label { Text = "Link sent to the browser", Dock = DockStyle.Top, Height = 22 };
+            var output = new Panel { Dock = DockStyle.Top, Height = 72, BackColor = Ui.HelpBack,
+                                     Padding = new Padding(8, 3, 8, 0), Visible = false };
+            final.Visible = finalLabel.Visible = false;
+            output.Controls.Add(reason);
+            output.Controls.Add(target);
+            var preview = Ui.Primary("Preview routing", true);
+            var controls = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 5, 0, 0) };
+            controls.Controls.Add(preview);
+            preview.Click += delegate
+            {
+                Uri uri;
+                string link = address.Text.Trim();
+                if (!Uri.TryCreate(link, UriKind.Absolute, out uri) ||
+                    (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                {
+                    target.Text = "Enter a complete web link.";
+                    reason.Text = "For example: https://example.com";
+                    final.Clear();
+                    output.Visible = true;
+                    final.Visible = finalLabel.Visible = false;
+                    return;
+                }
+                var app = source.SelectedItem as PreviewSource;
+                string from = app == null ? source.Text.Trim() : app.Exe;
+                if (from.Length > 0 && !from.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) from += ".exe";
+                Category chosen;
+                string exe, args, why, changes;
+                final.Text = Program.RouteLink(link, from, out exe, out args, out why, out changes, out chosen);
+                target.Text = chosen == null ? Program.BrowserName(exe) : chosen.IsAsk ? "Ask every time" : chosen.Name + " · " + chosen.Shows;
+                reason.Text = Config.Paused ? "LinkPilot is paused. The original browser opens the unchanged link." : why;
+                output.Visible = final.Visible = finalLabel.Visible = true;
+            };
+            EventHandler reset = delegate { output.Visible = final.Visible = finalLabel.Visible = false; };
+            address.TextChanged += reset;
+            source.TextChanged += reset;
+            dialog.Controls.Add(final);
+            dialog.Controls.Add(finalLabel);
+            dialog.Controls.Add(output);
+            dialog.Controls.Add(controls);
+            dialog.Controls.Add(source);
+            dialog.Controls.Add(new Label { Text = "Source app (optional)", Dock = DockStyle.Top, Height = 25 });
+            dialog.Controls.Add(address);
+            dialog.Controls.Add(new Label { Text = "Link", Dock = DockStyle.Top, Height = 22 });
+            dialog.AcceptButton = preview;
+            Ui.HandCursors(dialog);
+            dialog.ShowDialog(FindForm());
+        }
     }
 
     static Button SideButton(string text, EventHandler click)

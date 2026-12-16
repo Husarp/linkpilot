@@ -52,6 +52,8 @@ static class Cleaner
         P("msclkid", "", "Microsoft Ads click ID"),
         P("twclid", "", "X / Twitter Ads click ID"),
         P("ttclid", "", "TikTok Ads click ID"),
+        P("sccid", "", "Snapchat Ads click ID"),
+        P("pjclid", "", "Prisjakt conversion tracking"),
         P("yclid", "", "Yandex Ads click ID"),
         P("li_fat_id", "", "LinkedIn Ads click ID"),
         P("igshid", "", "Instagram share tracking"),
@@ -145,6 +147,10 @@ static class Cleaner
         P("source_ve_path", "youtube.com", "YouTube tracking"),
         P("dlsi", "open.spotify.com", "Spotify share tracking"),
         P("sp_cid", "open.spotify.com", "Spotify tracking"),
+        P("pi", "open.spotify.com", "Spotify share tracking"),
+        P("xmt", "threads.com threads.net", "Threads share tracking"),
+        P("itscg", "music.apple.com tv.apple.com", "Apple campaign tracking"),
+        P("itsct", "music.apple.com tv.apple.com", "Apple campaign tracking"),
         P("$3p", "open.spotify.com reddit.com", "Branch link tracking"),
         P("ref_src", "twitter.com x.com", "X / Twitter referral"),
         P("ref_url", "twitter.com x.com", "X / Twitter referral"),
@@ -410,6 +416,42 @@ static class Cleaner
     public static bool IsOn(Part p) { return !Config.CleanOff.Contains(p.Id, StringComparer.OrdinalIgnoreCase); }
     public static bool IsOn(Redirect r) { return !Config.UnwrapOff.Contains(r.Id, StringComparer.OrdinalIgnoreCase); }
 
+    public class SiteException
+    {
+        public readonly string Host;
+        public readonly bool IncludeSubdomains;
+
+        public SiteException(string host, bool includeSubdomains)
+        {
+            Host = host;
+            IncludeSubdomains = includeSubdomains;
+        }
+
+        public override string ToString() { return Host + (IncludeSubdomains ? " and subdomains" : ""); }
+    }
+
+    public static string ExceptionHost(string input)
+    {
+        string address = input.Trim();
+        if (address.Length == 0) return "";
+        if (!address.Contains("://")) address = "https://" + address;
+        Uri uri;
+        if (!Uri.TryCreate(address, UriKind.Absolute, out uri) || uri.UserInfo.Length > 0 ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return "";
+        return uri.IdnHost.TrimEnd('.').ToLowerInvariant();
+    }
+
+    static bool IsException(string url)
+    {
+        if (Config.CleanExceptions.Count == 0) return false;
+        Uri uri;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out uri)) return false;
+        string host = uri.IdnHost.TrimEnd('.').ToLowerInvariant();
+        if (host.Length == 0) return false;
+        return Config.CleanExceptions.Any(site => host == site.Host ||
+            (site.IncludeSubdomains && host.EndsWith("." + site.Host, StringComparison.Ordinal)));
+    }
+
     // The link as it will be opened, and what was done to it ("skipped Google redirect; removed
     // utm_source, fbclid"), or "" if nothing. Anything that is not an http(s) link - a file opened
     // from File Explorer - is left exactly as it is.
@@ -418,14 +460,17 @@ static class Cleaner
         changes = "";
         if (url == null || !(url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                               url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))) return url;
+        string original = url;
         var said = new List<string>();
         try
         {
+            if (IsException(url)) return original;
             // a middleman can wrap another (Outlook Safe Links around a Google link): unwrap in turns
             for (int i = 0; i < 5 && Config.UnwrapOn; i++)
             {
                 string what, inner = Unwrap(url, out what);
                 if (inner == null) break;
+                if (IsException(inner)) return original;
                 said.Add("skipped " + what + " redirect");
                 url = inner;
             }
@@ -575,13 +620,13 @@ class CopiedLinks : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WM_CLIPBOARDUPDATE && Config.CopyCleanOn) { settle.Stop(); settle.Start(); }
+        if (m.Msg == WM_CLIPBOARDUPDATE && !Config.Paused && Config.CopyCleanOn) { settle.Stop(); settle.Start(); }
         base.WndProc(ref m);
     }
 
     void Look()
     {
-        if (!Config.CopyCleanOn || Private.Any(IsClipboardFormatAvailable)) return;
+        if (Config.Paused || !Config.CopyCleanOn || Private.Any(IsClipboardFormatAvailable)) return;
         string text;
         try { if (!Clipboard.ContainsText()) return; text = Clipboard.GetText(); } catch { return; }   // busy: leave it
         string link = text.Trim();
@@ -634,7 +679,7 @@ class CleaningPage : UserControl
         Padding = Ui.PagePadding;
 
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 34, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
-        var clean = new CheckBox { Text = "Remove tracking from links", AutoSize = true, Checked = Config.CleanOn, Font = new Font(Font, FontStyle.Bold) };
+        var clean = new CheckBox { Text = "Clean links before opening", AutoSize = true, Checked = Config.CleanOn, Font = new Font(Font, FontStyle.Bold) };
         clean.CheckedChanged += delegate { Config.CleanOn = clean.Checked; save(); TryIt(); };
         var unwrap = new CheckBox { Text = "Skip redirects", AutoSize = true, Checked = Config.UnwrapOn, Font = new Font(Font, FontStyle.Bold),
                                     Margin = new Padding(24, 3, 3, 3) };
@@ -645,14 +690,22 @@ class CleaningPage : UserControl
                                     Margin = new Padding(24, 3, 3, 3) };
         copied.CheckedChanged += delegate { Config.CopyCleanOn = copied.Checked; save(); };
         top.Controls.Add(copied);
+        var preferences = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false };
+        preferences.Controls.Add(Ui.Button("Site exceptions…", delegate { EditExceptions(); }));
+        var quiet = new CheckBox { Text = "Quiet mode", Checked = Config.QuietCleaning, AutoSize = true,
+                                   Margin = new Padding(12, 8, 3, 0) };
+        quiet.CheckedChanged += delegate { Config.QuietCleaning = quiet.Checked; save(); };
+        preferences.Controls.Add(quiet);
         var help = new TabHelp("The Link cleaning tab",
-            "# Remove tracking",
+            "# Clean links before opening",
             "What goes: utm_source, fbclid, si, shops' tracking - the page is the same without them. Only known parts go.",
             "# Skip redirects",
             "Middlemen: google.com/url?q=… and others - the real link inside opens directly.",
             "# Clean copied links too",
             "When you copy: a link on its own is cleaned at once, so you paste it clean.",
             "Left alone: text with a link inside, and what password managers copy. Win+V still shows the original.",
+            "# Site exceptions and quiet mode",
+            "Open and copy links from exceptions unchanged. Quiet mode hides cleaning popups while cleaning and logging continue.",
             "# The two lists",
             "Untick one: it stays in links. utm_* is every part starting utm_. Add a part… adds your own.",
             "# Not possible",
@@ -707,6 +760,7 @@ class CleaningPage : UserControl
         tryBox.Text = "https://www.google.com/url?q=https://www.youtube.com/watch%3Fv%3DdQw4w9WgXcQ%26si%3DxYz123&sa=D&utm_source=chat";
 
         Controls.Add(lists);
+        Controls.Add(preferences);
         Controls.Add(top);
         Controls.Add(Ui.PageHeader("Link cleaning", "Tracking is taken out of links before they open.", help));
         Controls.Add(tryPanel);
@@ -759,6 +813,68 @@ class CleaningPage : UserControl
         string changes, result = Cleaner.Apply(tryBox.Text.Trim(), out changes);
         tryResult.Text = result;
         tryChanges.Text = tryBox.Text.Trim().Length == 0 ? "" : changes.Length > 0 ? changes : "nothing to change";
+    }
+
+    void EditExceptions()
+    {
+        using (var dialog = new Form { Text = "Site exceptions", ClientSize = new Size(440, 300),
+                                       StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+                                       MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, Font = Font, Padding = Ui.PagePadding })
+        {
+            var sites = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, AccessibleName = "Site exceptions" };
+            var host = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Website" };
+            var children = new CheckBox { Text = "Include subdomains", Dock = DockStyle.Top, Height = 27 };
+            var hint = new Label { Text = "Open and copy these links unchanged.", Dock = DockStyle.Top, Height = 26, ForeColor = Ui.Muted };
+            var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 37 };
+            var close = Ui.Button("Close", delegate { dialog.Close(); });
+            var remove = Ui.Button("Remove", delegate
+            {
+                var site = sites.SelectedItem as Cleaner.SiteException;
+                if (site == null) return;
+                Config.CleanExceptions.RemoveAll(x => x.Host == site.Host);
+                sites.Items.Remove(site);
+                save();
+                TryIt();
+            });
+            remove.Visible = false;
+            sites.SelectedIndexChanged += delegate { remove.Visible = sites.SelectedIndex >= 0; };
+            actions.Controls.AddRange(new Control[] { close, remove });
+            var fields = new TableLayoutPanel { Dock = DockStyle.Top, Height = 34, ColumnCount = 2, RowCount = 1 };
+            fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            fields.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var add = Ui.Primary("Add exception", true);
+            add.Click += delegate
+            {
+                string name = Cleaner.ExceptionHost(host.Text);
+                if (name.Length == 0) { hint.Text = "Enter a website, such as example.com."; host.Focus(); return; }
+                var prior = Config.CleanExceptions.FirstOrDefault(x => x.Host == name);
+                if (prior != null)
+                {
+                    Config.CleanExceptions.Remove(prior);
+                    sites.Items.Remove(prior);
+                }
+                var site = new Cleaner.SiteException(name, children.Checked);
+                Config.CleanExceptions.Add(site);
+                sites.SelectedIndex = sites.Items.Add(site);
+                host.Clear();
+                hint.Text = "Open and copy these links unchanged.";
+                save();
+                TryIt();
+            };
+            fields.Controls.Add(host, 0, 0);
+            fields.Controls.Add(add, 1, 0);
+            sites.Items.AddRange(Config.CleanExceptions.ToArray());
+            dialog.Controls.Add(sites);
+            dialog.Controls.Add(actions);
+            dialog.Controls.Add(children);
+            dialog.Controls.Add(fields);
+            dialog.Controls.Add(new Label { Text = "Website", Dock = DockStyle.Top, Height = 20 });
+            dialog.Controls.Add(hint);
+            dialog.AcceptButton = add;
+            dialog.CancelButton = close;
+            Ui.HandCursors(dialog);
+            dialog.ShowDialog(FindForm());
+        }
     }
 
     void AddPart()

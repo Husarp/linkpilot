@@ -1,5 +1,6 @@
 package com.husarp.linkpilot
 
+import java.net.IDN
 import java.net.URLDecoder
 
 // Link cleaning - the same lists and the same way as LinkPilot for Windows (Cleaner.cs):
@@ -24,11 +25,23 @@ object Cleaner {
         val id get() = host + path
     }
 
+    data class SiteException(val host: String, val includeSubdomains: Boolean) {
+        fun matches(host: String) = host == this.host || includeSubdomains && host.endsWith(".${this.host}")
+    }
+
+    fun exceptionHost(text: String): String? {
+        val host = text.trim().trimEnd('.')
+        if (host.isEmpty() || host.any { it.isWhitespace() || it in "/:@?#*" }) return null
+        return runCatching { IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES).lowercase() }
+            .getOrNull()?.takeIf { it.length <= 253 }
+    }
+
     class Options(
         val cleanOn: Boolean = true,
         val unwrapOn: Boolean = true,
         val partsOff: Set<String> = emptySet(),
         val redirectsOff: Set<String> = emptySet(),
+        val siteExceptions: List<SiteException> = emptyList(),
     ) {
         fun isOn(p: Part) = partsOff.none { it.equals(p.id, ignoreCase = true) }
         fun isOn(r: Redirect) = redirectsOff.none { it.equals(r.id, ignoreCase = true) }
@@ -49,6 +62,8 @@ object Cleaner {
         Part("msclkid", "", "Microsoft Ads click ID"),
         Part("twclid", "", "X / Twitter Ads click ID"),
         Part("ttclid", "", "TikTok Ads click ID"),
+        Part("sccid", "", "Snapchat Ads click ID"),
+        Part("pjclid", "", "Prisjakt conversion tracking"),
         Part("yclid", "", "Yandex Ads click ID"),
         Part("li_fat_id", "", "LinkedIn Ads click ID"),
         Part("igshid", "", "Instagram share tracking"),
@@ -142,6 +157,10 @@ object Cleaner {
         Part("source_ve_path", "youtube.com", "YouTube tracking"),
         Part("dlsi", "open.spotify.com", "Spotify share tracking"),
         Part("sp_cid", "open.spotify.com", "Spotify tracking"),
+        Part("pi", "open.spotify.com", "Spotify share tracking"),
+        Part("xmt", "threads.com threads.net", "Threads share tracking"),
+        Part("itscg", "music.apple.com tv.apple.com", "Apple campaign tracking"),
+        Part("itsct", "music.apple.com tv.apple.com", "Apple campaign tracking"),
         Part("\$3p", "open.spotify.com reddit.com", "Branch link tracking"),
         Part("ref_src", "twitter.com x.com", "X / Twitter referral"),
         Part("ref_url", "twitter.com x.com", "X / Twitter referral"),
@@ -399,12 +418,19 @@ object Cleaner {
 
     fun apply(link: String, o: Options): Result {
         if (!isWebLink(link)) return Result(link, "")
+        fun isExcepted(url: String): Boolean {
+            if (o.siteExceptions.isEmpty()) return false
+            val host = hostOf(url)?.let(::exceptionHost) ?: return false
+            return o.siteExceptions.any { it.matches(host) }
+        }
+        if (isExcepted(link)) return Result(link, "")
         var url = link
         val said = mutableListOf<String>()
         try {
             // a middleman can wrap another (Outlook Safe Links around a Google link): unwrap in turns
             if (o.unwrapOn) for (i in 0 until 5) {
                 val (inner, what) = unwrap(url, o) ?: break
+                if (isExcepted(inner)) return Result(link, "")
                 said += "skipped $what redirect"
                 url = inner
             }

@@ -9,6 +9,14 @@ import java.nio.ByteBuffer
 // so a link is never sent nowhere.
 object Router {
     class Choice(val category: Category?, val why: String)
+    class Plan(val cleaned: Cleaner.Result, val choice: Choice)
+
+    fun plan(ctx: Context, store: Store, url: String, fromApp: String?, fromProfile: Long? = null): Plan {
+        val cleaned = Cleaner.apply(url, store.cleanOptions())
+        val choice = decide(ctx, store, cleaned.url, fromApp, fromProfile)
+        return Plan(cleaned, if (choice.category?.let { Browsers.installed(ctx, it) } == true) choice
+                             else Choice(null, "No available category browser"))
+    }
 
     // fromProfile: the work profile's serial number when the link was tapped in an app there (and
     // passed here by LinkPilot over there); null for an app in this profile. Signal here and Signal

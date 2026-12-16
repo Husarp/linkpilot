@@ -22,6 +22,8 @@ object Clipboard {
     // Cleans what is copied now; the message to show. quiet (when it happens by itself, CopyWatch.kt):
     // a message only if a link was cleaned - nothing is said about everything else that gets copied.
     fun cleanNow(ctx: Context, quiet: Boolean = false): String? {
+        val store = Store(ctx)
+        if (store.paused) return null
         val cm = ctx.getSystemService(ClipboardManager::class.java)
         val clip = cm.primaryClip ?: return if (quiet) null else "Nothing is copied"
         if (Build.VERSION.SDK_INT >= 33 && clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
@@ -30,7 +32,9 @@ object Clipboard {
         val link = text.trim()
         if (link.isEmpty() || link.any { it.isWhitespace() } || !Cleaner.isWebLink(link))
             return if (quiet) null else "What is copied is not a link on its own - left as it is"
-        return put(ctx, text, auto = quiet) ?: if (quiet) null else "The copied link is clean already"
+        val message = put(ctx, text, auto = quiet)
+        if (quiet) return message
+        return if (store.quietCleaning) null else message ?: "Nothing to change in the copied link"
     }
 
     // Cleans this copied text - a link on its own - and puts the clean link on the clipboard in its
@@ -38,6 +42,7 @@ object Clipboard {
     fun put(ctx: Context, text: String, auto: Boolean): String? {
         val link = text.trim()
         val store = Store(ctx)
+        if (store.paused) return null
         val cleaned = Cleaner.apply(link, store.cleanOptions())
         if (cleaned.changes.isEmpty()) return null
         ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("link", text.replace(link, cleaned.url)))
@@ -56,7 +61,7 @@ class CleanClipboardActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || done) return
         done = true
-        Toast.makeText(applicationContext, Clipboard.cleanNow(this) ?: "", Toast.LENGTH_LONG).show()
+        Clipboard.cleanNow(this)?.let { Toast.makeText(applicationContext, it, Toast.LENGTH_LONG).show() }
         finish()
     }
 }
@@ -64,6 +69,7 @@ class CleanClipboardActivity : Activity() {
 class CleanTile : WatchingTile(Tiles.clean) {
     @SuppressLint("StartActivityAndCollapseDeprecated")   // the Intent form only before Android 14, where it is the only one
     override fun onClick() {
+        if (Store(this).paused) return
         val intent = Intent(this, CleanClipboardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= 34)
             startActivityAndCollapse(PendingIntent.getActivity(this, 3, intent, PendingIntent.FLAG_IMMUTABLE))

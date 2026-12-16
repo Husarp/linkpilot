@@ -95,11 +95,11 @@ class AskForm : Form
         }
 
         // the top: the link - its site in bold, the whole of it small underneath
-        var top = new Panel { Dock = DockStyle.Top, Height = 56, Padding = new Padding(14, 10, 14, 4) };
+        var top = new Panel { Dock = DockStyle.Top, Height = 52, Padding = new Padding(12, 8, 12, 2), BackColor = Ui.Bar };
         var host = new Label { Dock = DockStyle.Top, Height = 24, AutoEllipsis = true, UseMnemonic = false,
-                               Font = new Font("Segoe UI", 11F, FontStyle.Bold), Text = site.Length > 0 ? site : "This link" };
+                               ForeColor = Ui.Ink, Font = new Font("Segoe UI", 11F, FontStyle.Bold), Text = site.Length > 0 ? site : "This link" };
         var full = new Label { Dock = DockStyle.Top, Height = 18, AutoEllipsis = true, UseMnemonic = false,
-                               Font = small, ForeColor = SystemColors.GrayText, Text = url ?? "" };
+                               Font = small, ForeColor = Ui.Muted, Text = url ?? "" };
         new ToolTip().SetToolTip(full, url ?? "");
         top.Controls.Add(full);
         top.Controls.Add(host);      // added last, so it is docked first: at the very top
@@ -122,18 +122,19 @@ class AskForm : Form
         middle.Controls.Add(list);
 
         // the bottom: Remember, what the keys do, and the buttons
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 62, BackColor = Ui.Bar };
+        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 54, BackColor = Ui.Bar };
+        bottom.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Ui.Line });
         remember.Text = "Remember for " + site + (Config.RulesOn ? "" : "  (rules are off)");
-        remember.SetBounds(14, 8, 260, 22);
+        remember.SetBounds(12, 5, 230, 22);
         remember.Visible = site.Length > 0;
         new ToolTip().SetToolTip(remember, "Adds a rule: links to " + site + " then open in the one you pick, without asking.");
         var keys = new Label { Text = "Enter or 1-9: open   ·   Esc: don't open", AutoSize = true, Font = small,
-                               ForeColor = SystemColors.GrayText, Left = 16, Top = site.Length > 0 ? 36 : 24 };
+                               ForeColor = Ui.Muted, Left = 14, Top = site.Length > 0 ? 30 : 20 };
         var open = Ui.Primary("Open", true);
         open.AutoSize = false;
-        open.SetBounds(0, 17, 76, Ui.ButtonHeight);
+        open.SetBounds(0, 13, 80, Ui.ButtonHeight);
         open.Click += delegate { Choose(list.SelectedIndex); };
-        var no = new Button { Text = "Don't open", Width = 88, Height = 28, Top = 17 };
+        var no = new Button { Text = "Don't open", Width = 88, Height = 28, Top = 13 };
         no.Click += delegate { Close(); };
         bottom.Controls.AddRange(new Control[] { remember, keys, open, no });
 
@@ -142,7 +143,7 @@ class AskForm : Form
         Controls.Add(top);
         Controls.Add(bottom);
 
-        ClientSize = new Size(480, top.Height + sortRow.Height + Math.Max(1, Math.Min(8, rows.Count)) * list.ItemHeight + 8 + bottom.Height);
+        ClientSize = new Size(440, top.Height + sortRow.Height + Math.Max(1, Math.Min(7, rows.Count)) * list.ItemHeight + 8 + bottom.Height);
         no.Left = ClientSize.Width - no.Width - 12;
         open.Left = no.Left - open.Width - 6;
 

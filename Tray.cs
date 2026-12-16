@@ -46,6 +46,7 @@ class Tray : ApplicationContext
 
     readonly Control ui = new Control();                   // lets other threads reach this one
     readonly NotifyIcon main;
+    readonly Icon mainIcon;
     readonly List<NotifyIcon> pinned = new List<NotifyIcon>();
     readonly List<Icon> pinnedIcons = new List<Icon>();
     readonly ContextMenuStrip menu = new ContextMenuStrip();
@@ -55,11 +56,15 @@ class Tray : ApplicationContext
     readonly HotkeyWindow keys = new HotkeyWindow();
     readonly CopiedLinks copied = new CopiedLinks();       // cleans a copied link, while that is turned on
     readonly System.Windows.Forms.Timer updateClock = new System.Windows.Forms.Timer { Interval = 30 * 1000 };
+    readonly System.Windows.Forms.Timer nextRetry = new System.Windows.Forms.Timer { Interval = 5000 };
     string announced;   // the newer version already mentioned, so it is said once
     readonly Dictionary<int, string> keyTargets = new Dictionary<int, string>();   // shortcut id -> category
     SwitchForm window;
     string lastActive, lastRules, pinnedShape = "", keysShape = "";
     bool keysPaused;
+    bool nextRegistered;
+    string lastNextKey = "";
+    DateTime? lastNextPress;
 
     Tray(bool openWindow)
     {
@@ -70,14 +75,18 @@ class Tray : ApplicationContext
         if (Config.Suggested) { Config.Suggested = false; Config.Save(); }
 
         menu.Opening += (s, e) => { FillMenu(); e.Cancel = false; };
-        main = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath), ContextMenuStrip = menu, Visible = true };
+        using (var picture = typeof(Tray).Assembly.GetManifestResourceStream("LinkPilot.Tray.ico"))
+            mainIcon = picture == null ? Icon.ExtractAssociatedIcon(Application.ExecutablePath)
+                                       : new Icon(picture, SystemInformation.SmallIconSize);
+        main = new NotifyIcon { Icon = mainIcon, ContextMenuStrip = menu, Visible = true };
         main.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenWindow(); };
         Pin();
         Tips();
         keys.Pressed += Pressed;
+        nextRetry.Tick += delegate { RegisterNext(); };
         RegisterKeys();
-        copied.Cleaned += changes => note.Say("Copied link cleaned", changes, null);
-        FileIcon.Update();
+        copied.Cleaned += changes => { if (!Config.QuietCleaning) note.Say("Copied link cleaned", changes, null); };
+        if (!Config.Paused) FileIcon.Update();
 
         // after an update: say which version runs now (the first run of all says nothing)
         if (Config.LastVersion != Updater.Current)
@@ -85,7 +94,7 @@ class Tray : ApplicationContext
             bool updated = Config.LastVersion.Length > 0;
             Config.LastVersion = Updater.Current;
             Config.Save();
-            if (updated) note.Say("LinkPilot updated", "Now version " + Updater.Current, null);
+            if (updated && !Config.Paused) note.Say("LinkPilot updated", "Now version " + Updater.Current, null);
         }
         // updates: the question to GitHub 30 seconds after starting (the network may not be up yet
         // at sign-in), then every 6 hours - and whenever the window comes to the front (MakeWindow)
@@ -146,7 +155,7 @@ class Tray : ApplicationContext
     // says it. Nothing is downloaded until you press Update.
     void Announce()
     {
-        if (!Updater.UpdateWaiting || Updater.Latest == announced) return;
+        if (Config.Paused || !Updater.UpdateWaiting || Updater.Latest == announced) return;
         announced = Updater.Latest;
         if (window != null && !window.IsDisposed && window.Visible) return;
         note.Say("LinkPilot " + Updater.Latest + " is available", "Open LinkPilot to update", null);
@@ -156,7 +165,7 @@ class Tray : ApplicationContext
     // otherwise it can look as if it has gone.
     void SayWhereItIs()
     {
-        if (Config.ClosedOnce) return;
+        if (Config.Paused || Config.ClosedOnce) return;
         Config.ClosedOnce = true;
         Config.Save();
         using (var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
@@ -165,7 +174,7 @@ class Tray : ApplicationContext
 
     void SwitchTo(Category c)
     {
-        if (c == null || c.Exe.Length == 0) return;
+        if (Config.Paused || c == null || c.Exe.Length == 0) return;
         bool already = string.Equals(Config.Active, c.Name, StringComparison.OrdinalIgnoreCase);
         Config.Active = c.Name;
         Config.Save();
@@ -187,6 +196,14 @@ class Tray : ApplicationContext
         Refresh();
     }
 
+    void TogglePause()
+    {
+        Config.Paused = !Config.Paused;
+        Config.Save();
+        if (window != null && !window.IsDisposed) window.Reload();
+        Refresh();
+    }
+
     static string RulesCount()
     {
         int n = Config.Rules.Count(r => r.On);
@@ -197,7 +214,7 @@ class Tray : ApplicationContext
 
     string KeysShape()
     {
-        return (Config.ShortcutsOn ? "on" : "off") + "|" + (Config.NextOn ? Config.NextKey : "") + "|" +
+        return (Config.Paused ? "paused" : Config.ShortcutsOn ? "on" : "off") + "|" + (Config.NextOn ? Config.NextKey : "") + "|" +
                (Config.PrevOn ? Config.PrevKey : "") + "|" + (Config.RulesKeyOn ? Config.RulesKey : "") + "|" +
                string.Join("|", Config.Categories.Select(c => c.Name + "=" + (c.KeyOn ? c.HotKey : "")));
     }
@@ -206,11 +223,18 @@ class Tray : ApplicationContext
     // window is recording a new one (pressing it would switch instead of being recorded).
     void RegisterKeys()
     {
+        nextRetry.Stop();
         keys.Clear();
         keyTargets.Clear();
+        nextRegistered = false;
+        if (!string.Equals(lastNextKey, Config.NextKey, StringComparison.OrdinalIgnoreCase))
+        {
+            lastNextKey = Config.NextKey;
+            lastNextPress = null;
+        }
         keysShape = KeysShape();
-        if (!Config.ShortcutsOn || keysPaused) return;
-        if (Config.NextOn && Config.NextKey.Length > 0) keys.Add(1, Config.NextKey);
+        if (Config.Paused || !Config.ShortcutsOn || keysPaused) return;
+        if (Config.NextOn && Config.NextKey.Length > 0) RegisterNext();
         if (Config.PrevOn && Config.PrevKey.Length > 0) keys.Add(2, Config.PrevKey);
         if (Config.RulesKeyOn && Config.RulesKey.Length > 0) keys.Add(3, Config.RulesKey);
         int id = 100;
@@ -221,15 +245,29 @@ class Tray : ApplicationContext
         }
     }
 
+    void RegisterNext()
+    {
+        if (nextRegistered || Config.Paused || !Config.ShortcutsOn || !Config.NextOn || keysPaused)
+        {
+            nextRetry.Stop();
+            return;
+        }
+        nextRegistered = keys.Add(1, Config.NextKey);
+        if (nextRegistered) nextRetry.Stop();
+        else nextRetry.Start();
+    }
+
     void PauseKeys(bool pause)
     {
+        if (exiting) return;
         keysPaused = pause;
         RegisterKeys();
     }
 
     void Pressed(int id)
     {
-        if (id == 1) Step(1);
+        if (Config.Paused) return;
+        if (id == 1) { lastNextPress = DateTime.Now; Step(1); }
         else if (id == 2) Step(-1);
         else if (id == 3) ToggleRules();
         else { string name; if (keyTargets.TryGetValue(id, out name)) SwitchTo(Find(name)); }
@@ -294,7 +332,7 @@ class Tray : ApplicationContext
         for (int i = 1; i <= n; i++)
         {
             int j = at < 0 ? (by > 0 ? i - 1 : n - i) : ((at + by * i) % n + n) % n;
-            if (all[j].InCycle && all[j].Exe.Length > 0) return all[j];
+            if (all[j].InCycle && all[j].Works()) return all[j];
         }
         return null;
     }
@@ -315,12 +353,13 @@ class Tray : ApplicationContext
         if (Shape() != pinnedShape) Pin();
         if (KeysShape() != keysShape) RegisterKeys();
         Tips();
-        FileIcon.Update();     // .htm / .html files show the browser they now open in
         bool activeChanged = !string.Equals(Config.Active, lastActive, StringComparison.OrdinalIgnoreCase);
         bool rulesChanged = RulesShape() != lastRules;
-        if (!activeChanged && !rulesChanged) return;
         lastActive = Config.Active;
         lastRules = RulesShape();
+        if (Config.Paused) { note.Hide(); return; }
+        FileIcon.Update();     // .htm / .html files show the browser they now open in
+        if (!activeChanged && !rulesChanged) return;
         var live = Config.Current();
         string where = live != null ? live.Name : "your original browser";
         if (rulesChanged && !activeChanged)
@@ -334,7 +373,7 @@ class Tray : ApplicationContext
 
     string Shape()
     {
-        return string.Join("\n", Config.Categories.Where(c => c.InDock).Select(c => c.Name + "|" + c.Exe + "|" + c.Icon));
+        return Config.Paused ? "" : string.Join("\n", Config.Categories.Where(c => c.InDock).Select(c => c.Name + "|" + c.Exe + "|" + c.Icon));
     }
 
     void Pin()
@@ -342,7 +381,7 @@ class Tray : ApplicationContext
         foreach (var n in pinned) { n.Visible = false; n.Dispose(); }
         foreach (var i in pinnedIcons) i.Dispose();
         pinned.Clear(); pinnedIcons.Clear();
-        foreach (var c in Config.Categories.Where(x => x.InDock))
+        foreach (var c in Config.Categories.Where(x => x.InDock && !Config.Paused))
         {
             string name = c.Name;
             var icon = IconFor(c);
@@ -357,7 +396,7 @@ class Tray : ApplicationContext
     void Tips()
     {
         var live = Config.Current();
-        main.Text = Cut("LinkPilot - " + (live != null ? "links open in " + live.Name : "no category live") +
+        main.Text = Config.Paused ? "LinkPilot - paused" : Cut("LinkPilot - " + (live != null ? "links open in " + live.Name : "no category live") +
                         (!Config.RulesOn ? ", rules off" : ""));
         foreach (var n in pinned)
         {
@@ -389,6 +428,16 @@ class Tray : ApplicationContext
     void FillMenu()
     {
         menu.Items.Clear();
+        menu.Items.Add(Config.Paused ? "Resume LinkPilot" : "Pause LinkPilot", null, (s, e) => TogglePause());
+        menu.Items.Add(new ToolStripSeparator());
+        if (!Config.Paused) FillActiveMenu();
+        menu.Items.Add("Link log…", null, (s, e) => { OpenWindow(); window.ShowTabNamed("Link log"); });
+        menu.Items.Add("Open LinkPilot", null, (s, e) => OpenWindow());
+        menu.Items.Add("Exit", null, (s, e) => Exit());
+    }
+
+    void FillActiveMenu()
+    {
         if (Updater.UpdateWaiting)
         {
             var update = new ToolStripMenuItem("Update to " + Updater.Latest + "…") { Font = new Font(menu.Font, FontStyle.Bold) };
@@ -408,7 +457,15 @@ class Tray : ApplicationContext
             item.Click += (s, e) => SwitchTo(Find(name));
             menu.Items.Add(item);
         }
-        if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
+        if (Config.Categories.Count > 0) menu.Items.Add(new ToolStripSeparator());
+        if (Config.Categories.Any(c => c.InCycle && c.Works()))
+            menu.Items.Add("Next browser", null, (s, e) => Step(1));
+        if (Config.ShortcutsOn && Config.NextOn && Config.NextKey.Length > 0)
+        {
+            string status = keysPaused ? "editing shortcuts" : !nextRegistered ? "Windows did not register the key" :
+                            lastNextPress.HasValue ? "last received at " + lastNextPress.Value.ToString("HH:mm:ss") : "waiting for first press";
+            menu.Items.Add(new ToolStripLabel("Next shortcut: " + status));
+        }
         // rules: one click off, one click on
         var rules = new ToolStripMenuItem("Use rules  (" + RulesCount() + ")")
         {
@@ -439,9 +496,6 @@ class Tray : ApplicationContext
             tips.DropDownItems.Add(switchTo);
             menu.Items.Add(tips);
         }
-        menu.Items.Add("Link log…", null, (s, e) => { OpenWindow(); window.ShowTabNamed("Link log"); });
-        menu.Items.Add("Open LinkPilot", null, (s, e) => OpenWindow());
-        menu.Items.Add("Exit", null, (s, e) => Exit());
     }
 
     bool exiting;   // the menu, the Setup's signal and an update can all ask - once is enough
@@ -451,9 +505,11 @@ class Tray : ApplicationContext
         if (exiting) return;
         exiting = true;
         updateClock.Stop();
+        nextRetry.Dispose();
         watcher.EnableRaisingEvents = false;
         if (window != null && !window.IsDisposed) window.Quit();
         main.Visible = false; main.Dispose();
+        mainIcon.Dispose();
         foreach (var n in pinned) { n.Visible = false; n.Dispose(); }
         foreach (var i in pinnedIcons) i.Dispose();
         keys.Dispose();
@@ -606,8 +662,8 @@ class Note : Form
     [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER info, uint usage,
         out IntPtr bits, IntPtr section, uint offset);
 
-    readonly Font titleFont = new Font("Segoe UI", 12F, FontStyle.Bold);
-    readonly Font detailFont = new Font("Segoe UI", 9.5F);
+    readonly Font titleFont = new Font("Segoe UI", 10F, FontStyle.Bold);
+    readonly Font detailFont = new Font("Segoe UI", 9F);
     readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer { Interval = 40 };
     Bitmap picture;   // exactly what is on screen
     int wait;         // ticks left before it starts to fade
@@ -630,6 +686,18 @@ class Note : Form
     }
 
     protected override bool ShowWithoutActivation { get { return true; } }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            clock.Dispose();
+            titleFont.Dispose();
+            detailFont.Dispose();
+            if (picture != null) picture.Dispose();
+        }
+        base.Dispose(disposing);
+    }
 
     protected override CreateParams CreateParams
     {
@@ -673,22 +741,28 @@ class Note : Form
             t = g.MeasureString(head, titleFont);
             if (two) d = g.MeasureString(more, detailFont);
         }
-        int w = Math.Max((int)Math.Ceiling(Math.Max(t.Width, indent + d.Width)) + 32, 220);
-        int h = (int)Math.Ceiling(12 + t.Height + (two ? Math.Max(d.Height, iconSize) + 1 : 0) + 12);
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        const int padding = 10;
+        int maxWidth = Math.Min(360, area.Width - 2 * padding);
+        int w = Math.Min(maxWidth, Math.Max(112, (int)Math.Ceiling(Math.Max(t.Width, indent + d.Width)) + 2 * padding));
+        float detailHeight = two ? Math.Max(d.Height, icon == null ? 0 : iconSize) : 0;
+        int h = Math.Max(36, (int)Math.Ceiling(14 + t.Height + detailHeight));
 
         var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(bmp))
         using (var path = new GraphicsPath())
-        using (var fill = new SolidBrush(Color.FromArgb(245, 30, 30, 34)))
-        using (var ink = new SolidBrush(Color.White))
-        using (var grey = new SolidBrush(Color.FromArgb(200, 200, 205)))
-        using (var edge = new Pen(Color.FromArgb(170, 255, 255, 255), 1.5F))   // a light frame, so it shows on dark screens too
+        using (var fill = new SolidBrush(SystemColors.Window))
+        using (var ink = new SolidBrush(SystemInformation.HighContrast ? SystemColors.WindowText : Ui.Ink))
+        using (var grey = new SolidBrush(SystemInformation.HighContrast ? SystemColors.WindowText : Ui.Muted))
+        using (var edge = new Pen(SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(133, 139, 146)))
+        using (var line = new StringFormat { Trimming = StringTrimming.EllipsisCharacter,
+                                             FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center })
         {
             g.Clear(Color.Transparent);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            float r = 22, i = edge.Width / 2;   // the frame drawn just inside the picture
+            float r = 16, i = edge.Width / 2;   // TrivioFlow's 8 px card radius
             path.AddArc(i, i, r, r, 180, 90);
             path.AddArc(w - r - i, i, r, r, 270, 90);
             path.AddArc(w - r - i, h - r - i, r, r, 0, 90);
@@ -696,25 +770,24 @@ class Note : Form
             path.CloseFigure();
             g.FillPath(fill, path);
             g.DrawPath(edge, path);
-            g.DrawString(head, titleFont, ink, 16, 12);
+            float y = (h - t.Height - detailHeight) / 2;
+            g.DrawString(head, titleFont, ink, new RectangleF(padding, y, w - 2 * padding, t.Height), line);
             if (two)
             {
-                float y2 = 12 + t.Height + 1;
+                float y2 = y + t.Height;
                 if (icon != null)
                     using (var small = icon.ToBitmap())
                     {
                         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(small, new RectangleF(18, y2 + (d.Height - iconSize) / 2f, iconSize, iconSize));
+                        g.DrawImage(small, new RectangleF(padding, y2 + (detailHeight - iconSize) / 2f, iconSize, iconSize));
                     }
-                g.DrawString(more, detailFont, grey, 16 + indent, y2);
+                g.DrawString(more, detailFont, grey, new RectangleF(padding + indent, y2, w - 2 * padding - indent, detailHeight), line);
             }
         }
         if (picture != null) picture.Dispose();
         picture = bmp;
 
-        // bottom-centre of the screen you are working on, just above the taskbar
-        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-        Bounds = new Rectangle(area.Left + (area.Width - w) / 2, area.Bottom - h - 40, w, h);
+        Bounds = new Rectangle(area.Left + 16, area.Bottom - h - 16, w, h);
     }
 
     internal Bitmap Picture { get { return picture; } }
