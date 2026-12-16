@@ -80,7 +80,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -217,18 +216,18 @@ fun AppIcon(pkg: String) {
 // A small icon in front of a name, in a line of text - nothing if there is none.
 @Composable
 private fun visibleAppIcon(m: Model, key: String): ImageBitmap? {
-    val icon by produceState(m.cachedAppIcon(key), m, key) {
-        value = m.cachedAppIcon(key)
-        if (key.isNotEmpty() && value == null) value = withContext(Dispatchers.IO) { m.appIcon(key) }
+    var icon by remember(m, key) { mutableStateOf(m.cachedAppIcon(key)) }
+    LaunchedEffect(m, key) {
+        if (key.isNotEmpty() && icon == null) icon = withContext(Dispatchers.IO) { m.appIcon(key) }
     }
     return icon
 }
 
 @Composable
 internal fun visibleCategoryIcon(m: Model, category: Category?): ImageBitmap? {
-    val icon by produceState(category?.let(m::cachedIcon), m, category) {
-        value = category?.let(m::cachedIcon)
-        if (category != null && value == null) value = withContext(Dispatchers.IO) { m.icon(category) }
+    var icon by remember(m, category) { mutableStateOf(category?.let(m::cachedIcon)) }
+    LaunchedEffect(m, category) {
+        if (category != null && icon == null) icon = withContext(Dispatchers.IO) { m.icon(category) }
     }
     return icon
 }
