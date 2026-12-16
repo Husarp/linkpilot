@@ -459,7 +459,54 @@ class UpdateBanner : Panel
     }
 }
 
-// The About & updates tab: the version, what "offline" means here, and updates.
+class SettingsPage : UserControl
+{
+    public SettingsPage(Action save, Action changeAppearance)
+    {
+        Font = new Font("Segoe UI", 9F);
+        Dock = DockStyle.Fill;
+        Padding = Ui.PagePadding;
+        var body = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        var column = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true };
+
+        column.Controls.Add(AboutPage.Heading("Appearance"));
+        var appearance = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160,
+                                        AccessibleName = "Appearance", Margin = new Padding(3, 5, 3, 12) };
+        appearance.Items.AddRange(new[] { "System", "Light", "Dark" });
+        appearance.SelectedIndex = Config.Appearance == "dark" ? 2 : Config.Appearance == "light" ? 1 : 0;
+        appearance.SelectionChangeCommitted += delegate
+        {
+            Config.Appearance = appearance.SelectedItem.ToString().ToLowerInvariant();
+            save();
+            changeAppearance();
+        };
+        column.Controls.Add(appearance);
+
+        // the window
+        column.Controls.Add(AboutPage.Heading("Window"));
+        var taskbar = new CheckBox { Text = "Show a taskbar button while this window is open", AutoSize = true, Checked = Config.TaskbarButton,
+                                     Margin = new Padding(3, 6, 3, 3) };
+        taskbar.CheckedChanged += delegate
+        {
+            Config.TaskbarButton = taskbar.Checked;
+            save();
+            var form = FindForm();
+            if (form != null) form.ShowInTaskbar = taskbar.Checked;
+        };
+        column.Controls.Add(taskbar);
+        column.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = Ui.Muted, Margin = new Padding(3, 0, 3, 2),
+            Text = "Either way LinkPilot keeps running next to the clock after the window is closed - click its icon there " +
+                   "(under the ^ arrow, if Windows has hidden it) to open this window again." });
+
+        AboutPage.FitText(body, column);
+        body.Controls.Add(column);
+        Controls.Add(body);
+        Controls.Add(Ui.PageHeader("Settings", "Choose the appearance and how the window behaves.", null));
+    }
+
+}
+
+// The App page shows updates, app information and help.
 class AboutPage : UserControl
 {
     readonly Label status = new Label { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 3), UseMnemonic = false };
@@ -478,15 +525,6 @@ class AboutPage : UserControl
 
         var column = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = new Point(0, 0) };
 
-        // what offline means
-        column.Controls.Add(Heading("Works offline"));
-        column.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 2, 3, 2),
-            Text = "Your links, categories, rules and the link log never leave this computer. LinkPilot connects to the internet " +
-                   "only to ask GitHub (github.com) whether a newer version exists - when it starts and when you open this window, " +
-                   "at most every 5 minutes, unless you switch that off below, or when you press Check now - and, when you press " +
-                   "Update, to download the new version's installer. Nothing about your links or settings is sent; GitHub sees only " +
-                   "what any visit to a website shows, such as your internet address." });
-
         // updates
         column.Controls.Add(Heading("Updates"));
         var auto = new CheckBox { Text = "Check for updates automatically", AutoSize = true, Checked = Config.CheckUpdates,
@@ -498,7 +536,7 @@ class AboutPage : UserControl
             if (auto.Checked) Updater.AutoCheck();
         };
         column.Controls.Add(auto);
-        column.Controls.Add(new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(20, 0, 3, 4),
+        column.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = Ui.Muted, Margin = new Padding(20, 0, 3, 4),
                                         Text = "When LinkPilot starts and whenever you open this window - at most every 5 minutes." });
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
         row.Controls.Add(new Label { Text = "Version " + Updater.Current, AutoSize = true, Font = new Font(Font, FontStyle.Bold),
@@ -519,41 +557,35 @@ class AboutPage : UserControl
         row2.Controls.Add(github);
         row2.Controls.Add(get);
         column.Controls.Add(row2);
-        column.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(3, 6, 3, 2),
+        column.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = Ui.Muted, Margin = new Padding(3, 6, 3, 2),
             Text = "Updating downloads LinkPilotSetup-X.Y.Z.exe from GitHub and runs it: LinkPilot closes, the new version takes " +
                    "its place and starts again. Your settings stay. The one-command install (get.ps1) still works too, and builds " +
                    "it from the source code instead." });
 
-        // the window
-        column.Controls.Add(Heading("Window"));
-        var taskbar = new CheckBox { Text = "Show a taskbar button while this window is open", AutoSize = true, Checked = Config.TaskbarButton,
-                                     Margin = new Padding(3, 6, 3, 3) };
-        taskbar.CheckedChanged += delegate
-        {
-            Config.TaskbarButton = taskbar.Checked;
-            save();
-            var form = FindForm();
-            if (form != null) form.ShowInTaskbar = taskbar.Checked;
-        };
-        column.Controls.Add(taskbar);
-        column.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(3, 0, 3, 2),
-            Text = "Either way LinkPilot keeps running next to the clock after the window is closed - click its icon there " +
-                   "(under the ^ arrow, if Windows has hidden it) to open this window again." });
+        // what offline means
+        column.Controls.Add(Heading("About LinkPilot"));
+        column.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 2, 3, 2),
+            Text = "Your links, categories, rules and the link log never leave this computer. LinkPilot connects to the internet " +
+                   "only to ask GitHub (github.com) whether a newer version exists - when it starts and when you open this window, " +
+                   "at most every 5 minutes, unless you switch that off below, or when you press Check now - and, when you press " +
+                   "Update, to download the new version's installer. Nothing about your links or settings is sent; GitHub sees only " +
+                   "what any visit to a website shows, such as your internet address." });
 
         // more
-        column.Controls.Add(Heading("More"));
+        column.Controls.Add(Heading("Help"));
         var guide = new LinkLabel { Text = "Take the short guide again", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
         guide.LinkClicked += delegate { showGuide(); };
         var setup = new LinkLabel { Text = "Show the setup screen again", AutoSize = true };
         setup.LinkClicked += delegate { showSetup(); };
-        var code = new LinkLabel { Text = "LinkPilot on GitHub - the code, releases, and where to report a problem", AutoSize = true };
+        var code = new LinkLabel { Text = "LinkPilot on GitHub", AutoSize = true };
         code.LinkClicked += delegate { try { Process.Start("https://github.com/" + Updater.Repo); } catch { } };
         column.Controls.Add(guide);
         column.Controls.Add(setup);
         column.Controls.Add(code);
         body.Controls.Add(column);
         Controls.Add(body);
-        Controls.Add(Ui.PageHeader("LinkPilot " + Updater.Current, "Decides which browser - and which profile - every link opens in.", null));
+        FitText(body, column);
+        Controls.Add(Ui.PageHeader("App", "Updates, app information, and help.", null));
 
         // this page is built again whenever config.txt changes: it listens only while it exists
         Action changed = Fill;
@@ -563,11 +595,26 @@ class AboutPage : UserControl
     }
 
     // a section's name, with room above it
-    static Control Heading(string text)
+    internal static Control Heading(string text)
     {
         var h = Ui.Heading(text, null);
         h.Margin = new Padding(0, 12, 3, 2);
         return h;
+    }
+
+    // Keep paragraphs within the page even when the sidebar leaves a narrow content column.
+    internal static void FitText(Control body, Control column)
+    {
+        body.SizeChanged += delegate
+        {
+            int width = Math.Min(640, Math.Max(140, body.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 24));
+            foreach (Control child in column.Controls)
+            {
+                var label = child as Label;
+                if (label != null && label.MaximumSize.Width != 0 && label.MaximumSize.Width != width)
+                    label.MaximumSize = new Size(width, 0);
+            }
+        };
     }
 
     void Fill()
@@ -587,12 +634,12 @@ class AboutPage : UserControl
         }
 
         if (phase == Updater.Step.Failed) Say("Update failed: " + Updater.Why, Ui.Warn);
-        else if (phase == Updater.Step.Starting) Say("Starting the installer… LinkPilot closes and starts again when it's done.", SystemColors.GrayText);
+        else if (phase == Updater.Step.Starting) Say("Starting the installer… LinkPilot closes and starts again when it's done.", Ui.Muted);
         else if (Updater.Message != null && !(Updater.Message.StartsWith("✓") && waiting))
-            Say(Updater.Message, Updater.MessageBad ? Ui.Warn : Updater.Checking ? SystemColors.GrayText : Ui.Ok);
+            Say(Updater.Message, Updater.MessageBad ? Ui.Warn : Updater.Checking ? Ui.Muted : Ui.Ok);
         else if (waiting) Say("LinkPilot " + Updater.Latest + " is available - you have " + Updater.Current + ".", Ui.Ok);
-        else if (Updater.LastReached != DateTime.MinValue) Say("Last checked " + Updater.LastReached.ToString("HH:mm") + ".", SystemColors.GrayText);
-        else Say("Not checked yet.", SystemColors.GrayText);
+        else if (Updater.LastReached != DateTime.MinValue) Say("Last checked " + Updater.LastReached.ToString("HH:mm") + ".", Ui.Muted);
+        else Say("Not checked yet.", Ui.Muted);
     }
 
     void Say(string text, Color colour)

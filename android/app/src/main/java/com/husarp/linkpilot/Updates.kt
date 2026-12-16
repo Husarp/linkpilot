@@ -423,7 +423,7 @@ fun UpdateBanner() {
     }
 }
 
-// Home › Updates: the automatic check on/off, your version + CHECK NOW, GITHUB, GET UPDATE.
+// App › Updates: the automatic check on/off, your version + CHECK NOW, GITHUB, GET UPDATE.
 @Composable
 fun UpdateSection(m: Model) {
     val ctx = LocalContext.current

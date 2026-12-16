@@ -6,6 +6,8 @@ taken out on the way. Switch where links go with one tap on a Quick Settings til
 
 ## What it does
 
+- **Profiles** shows where links open and lets you switch or pause routing. **Settings → Appearance**
+  offers System, Light, and Dark.
 - **Pause LinkPilot** — on Home. Links pass through unchanged, link logging stops, and the tiles and widgets pause until you resume.
 - **Statistics** — in Activity, beside Link log. Totals and breakdowns by tracker, site, and source app
   come from the local log. When a link changed, **Open original once** opens its original address.
@@ -13,8 +15,8 @@ taken out on the way. Switch where links go with one tap on a Quick Settings til
   with optional subdomains. Quiet mode hides cleaning popups while cleaning and logging continue.
 - **Setup screen** — as on Windows: how it works and why it can be trusted, your choices (cleaning,
   with a real link shown before and after; the log), making it the default browser (Android's own
-  question), and "You're all set". It shows on the first start and whenever LinkPilot is not the
-  default browser.
+  question), and "You're all set". Setup shows on first start. After that, Profiles shows an action
+  when Android has another default browser.
 - **The short guide** — after "You're all set", **Set them up →** goes on to a few optional screens,
   each with a good answer filled in already (*Finish - I'll look around myself* skips them):
   - **Your categories** — one tick per browser on the phone (and in the work profile, when LinkPilot
@@ -24,7 +26,7 @@ taken out on the way. Switch where links go with one tap on a Quick Settings til
     a category to pick; none is ticked (only with two categories or more);
   - **Where things live** — one line per tab; a tap opens that tab.
 
-  *Next* saves what the screen shows, *Skip* saves nothing. To run it again: Home › About › **Take the
+  *Next* saves what the screen shows, *Skip* saves nothing. To run it again: App › About LinkPilot › **Take the
   short guide again**; **Show the setup again** is just under it.
 - **Categories** — Work, Home… each is one of the browsers on your phone. The live one gets your
   links. On the first start, the browser you used until then becomes the first category.
@@ -109,7 +111,7 @@ taken out on the way. Switch where links go with one tap on a Quick Settings til
 
 **Your links stay on your phone:** your categories, rules and link log stay in the app's own storage
 on your phone and are never sent anywhere. The app uses the internet only to check GitHub for a newer
-version and to download it — nothing about your links goes with it (Home › Updates; the automatic
+version and to download it — nothing about your links goes with it (App › Updates; the automatic
 check can be switched off there).
 
 ## Limits
@@ -134,7 +136,7 @@ question; no app can do this without you.
 
 - **Checked by itself** — on to begin with: when the app opens and whenever you come back to it, at
   most every 5 minutes. A check that fails says nothing (it is almost always "no internet").
-- **Home › Updates** — *Check for updates* (the on/off switch), your version with **CHECK NOW** (gives
+- **App › Updates** — *Check for updates* (the on/off switch), your version with **CHECK NOW** (gives
   up after 10 seconds and says in words what went wrong), **GITHUB** (the releases page) and **GET
   UPDATE** when there is one.
 - **A newer version** shows as a banner on Home with **UPDATE** and **✕** (✕ hides it until the app is
@@ -183,7 +185,7 @@ Kotlin, Jetpack Compose (Material 3); no other libraries. Minimum Android 8.0.
 | `Setup.kt` | the setup screen, and the short guide after it |
 | `MainActivity.kt` | the app: what its screens share (`Model`), and the five tabs |
 | `Screens.kt` | the tabs themselves: Home, Shortcuts, Rules, Cleaning, Log |
-| `Updates.kt` | the updater: asking GitHub, the banner, Home › Updates, the download and handing it to Android's installer |
+| `Updates.kt` | the updater: asking GitHub, the banner, App › Updates, the download and handing it to Android's installer |
 | `res/xml/update_paths.xml` | the one folder Android's installer may read the downloaded update from |
 | `test/…/CleanerTest.kt` | link cleaning: the same known answers as the Windows app |
 | `test/…/KeywordTest.kt` | keyword rules: which links a word matches |

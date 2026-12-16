@@ -71,17 +71,25 @@ jobs:
           if ((Get-Content setup-selftest.txt) -notcontains "version: ${{ steps.zip.outputs.version }}") { throw "The installer's version is not the program's" }
           Rename-Item LinkPilotSetup.exe "LinkPilotSetup-${{ steps.zip.outputs.version }}.exe"
 
-      # The program's own self-test builds its windows - only a warning if it fails on GitHub's
-      # machine, so the release still gets its files.
+      # Use isolated settings so both appearances are exercised with the same packaged program.
       - name: Check the program
         continue-on-error: true
         shell: pwsh
         run: |
-          $p = Start-Process .\BrowserSwitch.exe '--selftest' -PassThru
-          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "BrowserSwitch --selftest did not finish" }
-          if ($p.ExitCode -ne 0) { throw "BrowserSwitch --selftest returned $($p.ExitCode)" }
-          if (-not (Test-Path selftest.txt)) { throw "BrowserSwitch --selftest wrote nothing" }
-          Get-Content selftest.txt
+          foreach ($appearance in 'light', 'dark') {
+            $dir = Join-Path $env:RUNNER_TEMP "LinkPilot-selftest-$appearance"
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $exe = Join-Path $dir 'BrowserSwitch.exe'
+            Copy-Item BrowserSwitch.exe $exe
+            Set-Content (Join-Path $dir 'config.txt') @('setup=done', "appearance=$appearance")
+            $p = Start-Process $exe '--selftest' -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "$appearance self-test did not finish" }
+            if ($p.ExitCode -ne 0) { throw "$appearance self-test returned $($p.ExitCode)" }
+            $report = Join-Path $dir 'selftest.txt'
+            if (-not (Test-Path $report)) { throw "$appearance self-test wrote nothing" }
+            Get-Content $report
+            Write-Host "Passed Windows self-test in $appearance mode"
+          }
 
       - uses: actions/upload-artifact@v4
         if: always() && steps.zip.outcome == 'success'

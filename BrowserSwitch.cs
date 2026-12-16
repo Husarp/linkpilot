@@ -38,8 +38,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyProduct("LinkPilot")]
 [assembly: System.Reflection.AssemblyCompany("LinkPilot")]
 [assembly: System.Reflection.AssemblyDescription("Sends each link to the browser and profile you chose")]
-[assembly: System.Reflection.AssemblyVersion("4.7.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.8.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.8.0.0")]
 
 // ---- what we know about the machine ------------------------------------------------------------
 
@@ -323,6 +323,7 @@ static class Config
     // A taskbar button while the window is open (off: the window lives only in the dock), and
     // whether the note saying where LinkPilot keeps running has been shown once.
     public static bool TaskbarButton = true, ClosedOnce;
+    public static string Appearance = "system";
     // The setup screen has been seen (Finish or Skip). Until then the window opens on it, even if
     // LinkPilot is the default browser already; afterwards only while it is not.
     public static bool SetupDone;
@@ -386,7 +387,7 @@ static class Config
         SmartQueue = true; Recent.Clear();
         RulesKey = ""; RulesDefault = ""; RulesKeyOn = true; FileIconStyle = "page"; AskSort = "most";
         CleanOn = true; UnwrapOn = true; CopyCleanOn = false; QuietCleaning = false; CleanExceptions.Clear(); CleanOff.Clear(); UnwrapOff.Clear(); CleanAdded.Clear(); LogOn = true;
-        CheckUpdates = true; LastVersion = ""; TaskbarButton = true; ClosedOnce = false; SetupDone = false;
+        CheckUpdates = true; LastVersion = ""; TaskbarButton = true; ClosedOnce = false; SetupDone = false; Appearance = "system";
         LastText = text;
         bool keysSeen = false, nextDefaultSeen = false, prevDefaultSeen = false, rulesKeySeen = false, setupSeen = false;
         foreach (string raw in text.Split('\n'))
@@ -424,6 +425,12 @@ static class Config
             }
             if (line.StartsWith("setup=", StringComparison.OrdinalIgnoreCase)) { SetupDone = line.Substring(6).Trim().ToLowerInvariant() == "done"; setupSeen = true; continue; }
             if (line.StartsWith("taskbar=", StringComparison.OrdinalIgnoreCase)) { TaskbarButton = line.Substring(8).Trim().ToLowerInvariant() != "off"; continue; }
+            if (line.StartsWith("appearance=", StringComparison.OrdinalIgnoreCase))
+            {
+                string mode = line.Substring(11).Trim().ToLowerInvariant();
+                if (mode == "light" || mode == "dark") Appearance = mode;
+                continue;
+            }
             if (line.StartsWith("closed-once=", StringComparison.OrdinalIgnoreCase)) { ClosedOnce = line.Substring(12).Trim().ToLowerInvariant() == "yes"; continue; }
             // "updates=" (until 4.6.0) is not read: every config.txt had "off" there, chosen or not
             if (line.StartsWith("check-updates=", StringComparison.OrdinalIgnoreCase)) { CheckUpdates = line.Substring(14).Trim().ToLowerInvariant() != "off"; continue; }
@@ -584,6 +591,7 @@ static class Config
         sb.AppendLine("fileicon=" + FileIconStyle);
         sb.AppendLine("ask-sort=" + AskSort);
         sb.AppendLine("taskbar=" + (TaskbarButton ? "on" : "off"));
+        sb.AppendLine("appearance=" + Appearance);
         if (ClosedOnce) sb.AppendLine("closed-once=yes");
         if (SetupDone) sb.AppendLine("setup=done");
         sb.AppendLine("check-updates=" + (CheckUpdates ? "on" : "off"));
@@ -642,6 +650,7 @@ static class Program
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (s, e) => Note(e.Exception.ToString());
         Config.Load();
+        Ui.Dark = Ui.UsesDark(Config.Appearance);
 
         bool openOriginal = args.Length > 1 && args[0] == "--open-original";
         try
@@ -728,6 +737,7 @@ static class Program
                 using (var cp = new CleaningPage(() => { }))
                 using (var lp = new LogPage(() => { }))
                 using (var sp = new StatisticsPage())
+                using (var settings = new SettingsPage(() => { }, () => { }))
                 using (var up = new AboutPage(() => { }, () => { }, () => { }))
                 using (var ap = new AppPicker())
                     sb.AppendLine("rules and shortcuts tabs built, app list built: " + ap.Text + " (" + AppCatalog.All.Count +
@@ -867,7 +877,7 @@ static class Program
         return exe.Length == 0 ? "none found" : BrowserName(exe);
     }
 
-    static string OriginalBrowserExe()
+    internal static string OriginalBrowserExe()
     {
         if (File.Exists(Config.FallbackExe)) return Config.FallbackExe;
         var first = Machine.Browsers().FirstOrDefault();

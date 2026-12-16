@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +21,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.res.painterResource
@@ -31,9 +34,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -45,7 +51,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -57,35 +63,38 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.ImageBitmap
 import android.os.Handler
 import android.os.Looper
@@ -100,6 +109,7 @@ import java.util.concurrent.Executors
 // tab only shows what is already known instead of asking Android while it is being drawn.
 class Model(val app: Context) {
     val store = Store(app)
+    var appearance by mutableStateOf(store.appearance); private set
     var tick by mutableIntStateOf(0)
     var askedForDefault = false   // the setup's step 3 sent you to Android's question
 
@@ -113,7 +123,12 @@ class Model(val app: Context) {
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    fun changed() { tick++; Tiles.refresh(app); reload() }
+    fun changed() { tick++; worker.execute { Tiles.refresh(app) }; reload() }
+
+    fun changeAppearance(value: Appearance) {
+        store.appearance = value
+        appearance = value
+    }
 
     fun reload() {
         worker.execute {
@@ -121,24 +136,24 @@ class Model(val app: Context) {
             val other = if (isDef) null else Browsers.currentDefault(app)?.let { appLabel(it) }
             val cats = store.categories
             val there = cats.filter { Browsers.installed(app, it) }.toSet()
-            cats.forEach { label(it); icon(it) }
+            cats.forEach { label(it) }
             val entries = store.readLog()
-            entries.map { it.from }.distinct().forEach { if (it.isNotEmpty()) { appLabel(it); appIcon(it) } }
             main.post { isDefault = isDef; currentDefault = other; installed = there; log = entries }
-            if (ruleApps == null && !readingApps) readApps()
         }
     }
 
-    // Every app of both profiles, for "Links from an app" - with names and icons - read once, after
-    // the first look-ups, so that list opens at once. (A new app shows after LinkPilot restarts.)
+    // Load app names only when the rule or preview picker needs them. Each visible row loads its icon.
     var ruleApps by mutableStateOf<List<Browsers.App>?>(null); private set
-    @Volatile private var readingApps = false
-    private fun readApps() {
+    private var readingApps = false
+    fun loadRuleApps() {
+        if (ruleApps != null || readingApps) return
         readingApps = true
-        val work = Profiles.others(app).flatMap { Profiles.apps(app, it) }.map { Browsers.App(it.pkg, it.label + " (work)", it.profile) }
-        val all = Browsers.apps(app) + work
-        (all.map { Profiles.appKey(it.pkg, it.profile) } + store.recentApps).distinct().forEach { appLabel(it); appIcon(it) }
-        main.post { ruleApps = all }
+        worker.execute {
+            val work = Profiles.others(app).flatMap { Profiles.apps(app, it) }
+                .map { Browsers.App(it.pkg, it.label + " (work)", it.profile) }
+            val all = Browsers.apps(app) + work
+            main.post { ruleApps = all; readingApps = false }
+        }
     }
 
     private fun key(c: Category) = c.pkg + "|" + (c.profile ?: "")
@@ -150,9 +165,11 @@ class Model(val app: Context) {
         if (profile == null) Browsers.label(app, pkg) else (user?.let { Profiles.label(app, pkg, it) } ?: pkg) + " (work)"
     }
     fun icon(c: Category): ImageBitmap? =
-        icons[key(c)] ?: Browsers.icon(app, c)?.toBitmap(96, 96)?.asImageBitmap()?.also { icons[key(c)] = it }
+        cachedIcon(c) ?: Browsers.icon(app, c)?.toBitmap(96, 96)?.asImageBitmap()?.also { icons[key(c)] = it }
+    fun cachedIcon(c: Category): ImageBitmap? = icons[key(c)]
+    fun cachedAppIcon(key: String): ImageBitmap? = icons["a:$key"]
     // an app's icon, for the link log - null for one that is gone
-    fun appIcon(key: String): ImageBitmap? = icons["a:$key"] ?: try {
+    fun appIcon(key: String): ImageBitmap? = cachedAppIcon(key) ?: try {
         val (pkg, profile) = Profiles.splitKey(key)
         val drawable = if (profile == null) app.packageManager.getApplicationIcon(pkg)
                        else Profiles.icon(app, pkg, Profiles.user(app, profile)!!)!!
@@ -170,7 +187,13 @@ class MainActivity : ComponentActivity() {
         model = Model(applicationContext)
         if (savedInstanceState == null) Updates.onAppStart(this)   // a fresh start - not a rotation or a return
         makeFirstCategory()   // what is slow to look up is read in onResume, which always follows
-        setContent { App(model, ::makeDefault, ::openDefaultSettings) }
+        setContent { App(model, ::makeDefault, ::openDefaultSettings, ::applySystemBars) }
+    }
+
+    private fun applySystemBars(dark: Boolean) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.isAppearanceLightStatusBars = !dark
+        bars.isAppearanceLightNavigationBars = !dark
     }
 
     override fun onResume() {
@@ -257,47 +280,144 @@ private val linkPilotShapes = Shapes(
     extraLarge = RoundedCornerShape(12.dp),
 )
 
+private val destinations = listOf(
+    "Profiles" to Icons.Default.Home,
+    "Shortcuts" to Icons.Default.Star,
+    "Rules" to Icons.AutoMirrored.Filled.List,
+    "Cleaning" to Icons.Default.Build,
+    "Activity" to Icons.Default.DateRange,
+)
+
+private enum class HeaderPage { App, Settings }
+
 @Composable
-fun App(m: Model, makeDefault: () -> Unit, openSettings: () -> Unit) {
-    val colors = if (isSystemInDarkTheme()) linkPilotDark else linkPilotLight
+fun App(m: Model, makeDefault: () -> Unit, openSettings: () -> Unit, applySystemBars: (Boolean) -> Unit) {
+    val dark = m.appearance.usesDark(isSystemInDarkTheme())
+    LaunchedEffect(dark) { applySystemBars(dark) }
+    val colors = if (dark) linkPilotDark else linkPilotLight
     MaterialTheme(colorScheme = colors, shapes = linkPilotShapes) {
-        var setup by rememberSaveable { mutableStateOf(!m.store.paused && (!m.store.setupDone || !m.isDefault)) }
+        var setup by rememberSaveable { mutableStateOf(!m.store.paused && !m.store.setupDone) }
         var tab by rememberSaveable { mutableIntStateOf(0) }
-        var guideStart by rememberSaveable { mutableIntStateOf(1) }   // 1: the whole setup; 5: only the short guide
-        val tabs = listOf("Home" to Icons.Default.Home, "Shortcuts" to Icons.Default.Star, "Rules" to Icons.Default.List,
-                          "Cleaning" to Icons.Default.Build, "Activity" to Icons.Default.DateRange)
+        var headerPage by rememberSaveable { mutableStateOf<HeaderPage?>(null) }
+        var guideStart by rememberSaveable { mutableIntStateOf(1) }
+        val pages = rememberSaveableStateHolder()
+        BackHandler(enabled = headerPage != null && !setup) { headerPage = null }
+
         if (setup) Scaffold { pad ->
             Column(Modifier.padding(pad)) {
                 val done = { m.store.setupDone = true; setup = false; m.changed() }
                 SetupScreen(m, makeDefault, openSettings, guideStart, done) { i -> tab = i; done() }
             }
-        } else Scaffold(bottomBar = {
-            Column {
-                HorizontalDivider()
-                NavigationBar(containerColor = colors.surfaceContainer, tonalElevation = 0.dp) {
-                    tabs.forEachIndexed { i, (label, icon) ->
-                        NavigationBarItem(
-                            selected = tab == i, onClick = { tab = i }, icon = { Icon(icon, null) }, label = { Text(label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = colors.primary, selectedTextColor = colors.primary,
-                                indicatorColor = colors.primaryContainer, unselectedIconColor = colors.onSurfaceVariant,
-                                unselectedTextColor = colors.onSurfaceVariant,
-                            ),
+        } else Scaffold(
+            topBar = { AppHeader(headerPage) { headerPage = it } },
+            bottomBar = {
+                AppNavigation(tab.takeIf { headerPage == null }) {
+                    tab = it
+                    headerPage = null
+                }
+            },
+        ) { pad ->
+            Column(Modifier.padding(pad)) {
+                pages.SaveableStateProvider(headerPage?.name ?: tab) {
+                    when (headerPage) {
+                        HeaderPage.App -> LinkPilotAppInfo(
+                            m,
+                            showSetup = { headerPage = null; guideStart = 1; setup = true },
+                            showGuide = { headerPage = null; guideStart = 5; setup = true },
                         )
+                        HeaderPage.Settings -> LinkPilotSettings(m, makeDefault, openSettings)
+                        null -> when (tab) {
+                            0 -> HomeTab(m, makeDefault)
+                            1 -> ShortcutsTab(m)
+                            2 -> RulesTab(m)
+                            3 -> CleaningTab(m)
+                            else -> ActivityTab(m)
+                        }
                     }
                 }
             }
-        }) { pad ->
-            Column(Modifier.padding(pad)) {
-                when (tab) {
-                    0 -> HomeTab(m, makeDefault, openSettings, showSetup = { guideStart = 1; setup = true },
-                                 showGuide = { guideStart = 5; setup = true })
-                    1 -> ShortcutsTab(m)
-                    2 -> RulesTab(m)
-                    3 -> CleaningTab(m)
-                    else -> ActivityTab(m)
+        }
+    }
+}
+
+@Composable
+private fun AppHeader(selected: HeaderPage?, select: (HeaderPage) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(color = colors.surfaceContainer) {
+        Column(Modifier.statusBarsPadding()) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    selected?.name ?: "LinkPilot",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    HeaderPage.entries.forEach { page ->
+                        val active = page == selected
+                        Box(
+                            Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
+                                .selectable(active, onClick = { select(page) }, role = Role.Tab)
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                page.name,
+                                color = if (active) colors.primary else colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.background(
+                                    if (active) colors.primaryContainer else Color.Transparent,
+                                    MaterialTheme.shapes.small,
+                                ).padding(horizontal = 4.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+        }
+    }
+}
+
+@Composable
+private fun AppNavigation(selected: Int?, select: (Int) -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.navigationBarsPadding()) {
+            HorizontalDivider()
+            Row(
+                Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                destinations.forEachIndexed { index, (label, icon) ->
+                    val isSelected = index == selected
+                    NavigationDestination(label, icon, isSelected, Modifier.weight(1f)) { select(index) }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NavigationDestination(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier, select: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val ink = if (selected) colors.primary else colors.onSurfaceVariant
+    Column(
+        modifier.heightIn(min = 60.dp).selectable(selected, onClick = select, role = Role.Tab)
+            .padding(horizontal = 2.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+    ) {
+        Box(
+            Modifier.size(width = 40.dp, height = 28.dp).background(
+                if (selected) colors.primaryContainer else Color.Transparent,
+                MaterialTheme.shapes.small,
+            ),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, Modifier.size(19.dp), tint = ink) }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = ink, textAlign = TextAlign.Center)
     }
 }

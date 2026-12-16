@@ -1,15 +1,10 @@
-﻿// The window you get when you click LinkPilot.
-//
-// Top    - what links open in right now.
-// Tabs   - Categories: your categories on the left, every browser and its profiles on the right.
-//          Rules (Rules.cs), Shortcuts (Shortcuts.cs), and the rest.
-// Bottom - one button per category: click it and links go there from that moment on.
-// Each tab has one round (i) that explains all of it (Ui.cs). Until LinkPilot is the default browser,
-// the setup screen (Setup.cs) shows instead.
+﻿// The main LinkPilot window. The sidebar opens the settings pages and Profiles shows
+// where new links go and which browser profile each category uses. Setup uses the same window.
 
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -17,25 +12,26 @@ using System.Windows.Forms;
 partial class SwitchForm : Form
 {
     List<Browser> browsers = Machine.Browsers();
-    Label header, caption;
+    Label header, caption, browserDetail;
     Button pause;
     PictureBox headerIcon;
     ListBox categoryList;
     BrowserTree browserTree;
-    Button assign, rename, remove, iconButton;
-    TabControl tabs;
+    Button activate, assign, rename, remove, iconButton;
+    FlowLayoutPanel categoryActions, dockActions;
+    readonly Dictionary<Panel, RadioButton> navigation = new Dictionary<Panel, RadioButton>();
+    Panel pageHost, selectedPage;
+    Panel[] pages;
     readonly ImageList treeIcons = new ImageList { ImageSize = new Size(20, 20), ColorDepth = ColorDepth.Depth32Bit };
-    TabPage categoriesPage, rulesPage, shortcutsPage, cleaningPage, logPage, statisticsPage, aboutPage;
+    Panel categoriesPage, rulesPage, shortcutsPage, cleaningPage, logPage, statisticsPage, settingsPage, aboutPage;
     SplitContainer split;
-    bool keysPaused, windowActive;
+    bool keysPaused, windowActive, splitReady;
     Control warning;           // the yellow "not switched on yet" strip
     UpdateBanner banner;       // a newer version waits (Updater.cs) - not on the setup screen
     Panel noCategories;        // over the list while there are none
     CheckBox inDock;
     PictureBox iconPreview;
     bool filling;              // true while controls are being set to match the settings, not by you
-    FlowLayoutPanel switchRow;
-    Panel switchBar;
 
     // The dock listens for this, so a change made here shows up there at once.
     public Action Saved;
@@ -57,98 +53,29 @@ partial class SwitchForm : Form
             if (CameBack != null) CameBack();     // the dock asks GitHub, at most every 5 minutes
         };
         Deactivate += delegate { windowActive = false; PauseKeys(false); };
-        Size = new Size(860, 640);
+        Size = new Size(960, 680);
         MinimumSize = new Size(700, 500);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 9F);
 
-        // Minimum sizes and the splitter position are set further down, once this is inside the form.
-        // A SplitContainer is 150px wide until it is docked, and setting them here throws.
-        split = new SplitContainer { Dock = DockStyle.Fill };
-        split.Panel1.Padding = new Padding(0, 0, 6, 0);
-        split.Panel2.Padding = new Padding(6, 0, 0, 0);
+        BuildProfilesPage();
+        rulesPage = Page("Rules");
+        shortcutsPage = Page("Shortcuts");
+        cleaningPage = Page("Link cleaning");
+        logPage = Page("Link log");
+        statisticsPage = Page("Statistics");
+        settingsPage = Page("Settings");
+        aboutPage = Page("App");
+        pages = new[] { categoriesPage, rulesPage, shortcutsPage, cleaningPage, logPage, statisticsPage, settingsPage, aboutPage };
+        selectedPage = categoriesPage;
+        pageHost = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Surface };
+        foreach (var page in pages)
+        {
+            page.Visible = page == selectedPage;
+            pageHost.Controls.Add(page);
+        }
+        var sidebar = Sidebar();
 
-        // ---- left: the categories ----
-        categoryList = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 48 };
-        categoryList.DrawItem += DrawRow;
-        categoryList.SelectedIndexChanged += delegate { UpdateButtons(); };
-        categoryList.DoubleClick += delegate { SwitchTo(Selected()); };
-
-        // with none yet, the list says how to start
-        var newFirst = Ui.Primary("New category", true);
-        newFirst.Click += delegate { NewCategory(); };
-        noCategories = Ui.Empty("No categories yet", "Pick a browser profile and give it a name - Work, Home.", newFirst);
-        noCategories.Dock = DockStyle.Fill;
-        noCategories.BorderStyle = BorderStyle.FixedSingle;
-        noCategories.Visible = false;
-
-        var leftButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 38, Padding = new Padding(0, 4, 0, 0) };
-        var add = Button_("New category", delegate { NewCategory(); });
-        rename = Button_("Rename", delegate { RenameCategory(); });
-        remove = Button_("Delete", delegate { DeleteCategory(); });
-        remove.Margin = new Padding(24, 3, 3, 3);   // set apart: it cannot be undone
-        leftButtons.Controls.AddRange(new Control[] { add, rename, remove });
-
-        // pin the selected category to the dock, and choose the icon it shows there
-        inDock = new CheckBox { Text = "Show in dock", AutoSize = true, Margin = new Padding(3, 7, 3, 3) };
-        inDock.CheckedChanged += delegate { if (!filling) SetInDock(inDock.Checked); };
-        iconButton = Button_("Dock icon…", delegate { PickIcon(); });
-        iconPreview = new PictureBox { Size = new Size(24, 24), SizeMode = PictureBoxSizeMode.Zoom, Margin = new Padding(6, 5, 0, 0) };
-        var dockRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 36, Padding = new Padding(0, 2, 0, 0), WrapContents = false };
-        dockRow.Controls.AddRange(new Control[] { inDock, iconButton, iconPreview });
-
-        var help = new TabHelp("The Categories tab",
-            "# Categories",
-            "A category: a name - Work, Home - with a browser and profile. Links open in the live one (LIVE).",
-            "Set one up: select it, pick a profile on the right, press Use this.",
-            "Make it live: double-click it, or click it under Switch to at the bottom.",
-            "# Browsers and profiles",
-            "Listed: every browser on this PC with its profiles, named as you named them.",
-            "# Show in dock",
-            "In the dock: its own icon next to the clock - one click switches. Dock icon… picks the look.",
-            "# Ask every time",
-            "Pick it on the right, under the browsers, for a category: each link then asks which category to open in.",
-            "# The yellow strip",
-            "Not switched on yet: LinkPilot is not your default browser, so links skip it. Set it up shows where.");
-        split.Panel1.Controls.Add(noCategories);    // first in, so docked last: the room left over
-        split.Panel1.Controls.Add(categoryList);
-        split.Panel1.Controls.Add(Ui.Section("Your categories"));
-        split.Panel1.Controls.Add(leftButtons);
-        split.Panel1.Controls.Add(dockRow);
-
-        // ---- right: browsers and their profiles ----
-        browserTree = new BrowserTree { Dock = DockStyle.Fill, HideSelection = false, ShowLines = false, FullRowSelect = true,
-                                     ItemHeight = 28, Indent = 26, ImageList = treeIcons, BorderStyle = BorderStyle.FixedSingle };
-        browserTree.AfterSelect += delegate { UpdateButtons(); };
-        browserTree.DoubleClick += delegate { Assign(); };
-
-        assign = Button_("Use this for the selected category", delegate { Assign(); });
-        var rightButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 38, Padding = new Padding(0, 4, 0, 0) };
-        rightButtons.Controls.Add(assign);
-
-        split.Panel2.Controls.Add(browserTree);
-        split.Panel2.Controls.Add(Ui.Section("Browsers and profiles on this PC"));
-        split.Panel2.Controls.Add(rightButtons);
-
-        // ---- bottom: one button per category, and the extra settings ----
-        switchBar = new Panel { Dock = DockStyle.Bottom, Height = 54, BackColor = Ui.Bar };
-        switchRow = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 10, 4, 8), WrapContents = false, AutoScroll = true };
-        switchBar.Controls.Add(switchRow);
-        switchBar.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Ui.Line });
-
-        // ---- the tabs: Categories holds the two panels above; the others are built when opened ----
-        tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
-        categoriesPage = new TabPage("Categories") { UseVisualStyleBackColor = true, Padding = Ui.PagePadding };
-        categoriesPage.Controls.Add(split);
-        categoriesPage.Controls.Add(Ui.PageHeader("Categories", "Each category is a browser and profile. Links open in the live one.", help));
-        rulesPage = new TabPage("Rules") { UseVisualStyleBackColor = true };
-        shortcutsPage = new TabPage("Shortcuts") { UseVisualStyleBackColor = true };
-        cleaningPage = new TabPage("Link cleaning") { UseVisualStyleBackColor = true };
-        logPage = new TabPage("Link log") { UseVisualStyleBackColor = true };
-        statisticsPage = new TabPage("Statistics") { UseVisualStyleBackColor = true };
-        aboutPage = new TabPage("About & updates") { UseVisualStyleBackColor = true };
-        tabs.TabPages.AddRange(new[] { categoriesPage, rulesPage, shortcutsPage, cleaningPage, logPage, statisticsPage, aboutPage });
-        tabs.SelectedIndexChanged += delegate { ShowTab(); };
         FormClosed += delegate { PauseKeys(false); };
         // Closing it only hides it: built once, it opens again at once (Reopen). It really closes only
         // when LinkPilot exits (Quit) or Windows shuts down.
@@ -162,30 +89,22 @@ partial class SwitchForm : Form
             if (ClosedByYou != null) ClosedByYou();
         };
 
-        var top = Header();
         warning = NotDefaultWarning();
         banner = new UpdateBanner();
-        Controls.Add(tabs);
-        Controls.Add(banner);   // under the header, over the tabs
-        Controls.Add(top);
-        Controls.Add(warning);
-        Controls.Add(switchBar);
-        mainScreen.AddRange(new[] { tabs, top, warning, switchBar });
-
-        // once the window is laid out and the panels have a real width, they can be given their limits
-        Load += delegate
-        {
-            if (split.Width <= 480) return;
-            split.Panel1MinSize = 220;
-            split.Panel2MinSize = 240;
-            split.SplitterDistance = Math.Min(360, split.Width - 280);
-        };
+        var content = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Surface };
+        content.Controls.Add(pageHost);
+        content.Controls.Add(banner);
+        content.Controls.Add(warning);
+        var workspace = new Panel { Dock = DockStyle.Fill };
+        workspace.Controls.Add(content);
+        workspace.Controls.Add(sidebar);
+        Controls.Add(workspace);
+        mainScreen.Add(workspace);
 
         Ui.HandCursors(this);
         FillBrowsers();
         Reload();
-        if (!Config.Paused && (!IsDefaultBrowser || !Config.SetupDone)) ShowSetup();
-        Shown += delegate { BuildTheRestQuietly(); };
+        if (!Config.Paused && !Config.SetupDone) ShowSetup();
         // the update banner follows the updater, and the window and the setup screen coming and going
         Action updated = ShowBanner;
         Updater.Changed += updated;
@@ -195,16 +114,16 @@ partial class SwitchForm : Form
 
     public Action ClosedByYou;   // the dock says where LinkPilot keeps running, the first time
     public Action CameBack;      // the window was shown or came to the front
-    bool quitting, quietStarted;
+    public Action AppearanceChanged;
+    public string CurrentPageName { get { return selectedPage.Text; } }
+    bool quitting;
 
     public void Quit() { quitting = true; Close(); }
 
-    // Done by the dock a few seconds after it starts, while nobody is looking: the window's own
-    // windows made and every tab built, so even the first opening is instant.
+    // Prepare the shell without building the other pages before anyone opens them.
     public void Prepare()
     {
-        MakeReal(this);
-        BuildTheRestQuietly();
+        var handle = Handle;
     }
 
     // Shown again after being hidden: brought up to date - quickly, since everything is built. The tab
@@ -214,7 +133,7 @@ partial class SwitchForm : Form
     {
         Reload();
         // as a newly made window would: the setup screen from its start, or the main screen
-        if (!Config.Paused && (!IsDefaultBrowser || !Config.SetupDone)) ShowSetup();
+        if (!Config.Paused && !Config.SetupDone) ShowSetup();
         else if (setup != null && setup.Visible) LeaveSetup();
         CheckDefault();
         ShowTab();
@@ -235,36 +154,192 @@ partial class SwitchForm : Form
         return string.Join("|", list.Select(b => b.Exe + ":" + string.Join(",", b.Profiles.Select(p => p.Name + "=" + p.Args))));
     }
 
-    // The top: where links go right now.
+    static Panel Page(string name)
+    {
+        return new Panel { Text = name, AccessibleName = name, Dock = DockStyle.Fill, BackColor = Ui.Surface };
+    }
+
+    Control Sidebar()
+    {
+        var sidebar = new Panel { Dock = DockStyle.Left, Width = 152, BackColor = Ui.Bar };
+        var brand = new Panel { Dock = DockStyle.Top, Height = 62 };
+        brand.Controls.Add(new PictureBox { Image = Icon.ToBitmap(), Left = 14, Top = 18, Size = new Size(26, 26), SizeMode = PictureBoxSizeMode.Zoom });
+        brand.Controls.Add(new Label { Text = "LinkPilot", Left = 48, Top = 18, Height = 27, Width = 92,
+                                       Font = new Font(Font.FontFamily, 13F, FontStyle.Bold), ForeColor = Ui.Ink });
+
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(8, 0, 8, 8) };
+        for (int i = pages.Length - 1; i >= 0; i--)
+        {
+            var page = pages[i];
+            var button = new RadioButton { Appearance = Appearance.Button, Dock = DockStyle.Top, Height = 34, TabIndex = i,
+                                           Text = page.Text, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0),
+                                           BackColor = Ui.Bar, ForeColor = Ui.Ink, FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
+                                           Checked = page == selectedPage };
+            button.FlatAppearance.BorderSize = 0;
+            button.FlatAppearance.CheckedBackColor = Ui.Picked;
+            button.FlatAppearance.MouseOverBackColor = Ui.Soft;
+            button.FlatAppearance.MouseDownBackColor = Ui.Picked;
+            button.CheckedChanged += delegate { if (button.Checked) SelectPage(page); };
+            navigation.Add(page, button);
+            scroll.Controls.Add(button);
+            if (page == settingsPage)
+                scroll.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8, BackColor = Ui.Bar });
+        }
+
+        sidebar.Controls.Add(scroll);
+        sidebar.Controls.Add(brand);
+        sidebar.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 1, BackColor = Ui.Line });
+        return sidebar;
+    }
+
+    void BuildProfilesPage()
+    {
+        categoriesPage = Page("Profiles");
+        categoriesPage.Padding = new Padding(16, 8, 16, 16);
+        split = new SplitContainer { Dock = DockStyle.Fill, SplitterWidth = 12, TabStop = false };
+
+        categoryList = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false,
+                                     DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 50, AccessibleName = "Categories" };
+        categoryList.DrawItem += DrawRow;
+        categoryList.SelectedIndexChanged += delegate { UpdateButtons(); };
+        categoryList.DoubleClick += delegate { SwitchTo(Selected(), true); };
+        categoryList.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            SwitchTo(Selected(), false);
+            e.SuppressKeyPress = true;
+        };
+
+        noCategories = Ui.Empty("No categories yet", "Add a category to choose a browser profile.");
+        noCategories.Dock = DockStyle.Fill;
+        var categories = new Panel { Dock = DockStyle.Fill };
+        categories.Controls.Add(categoryList);
+        categories.Controls.Add(noCategories);
+
+        var add = ProfileButton("New category", delegate { NewCategory(); });
+        activate = Ui.Primary("Set active", true);
+        activate.Click += delegate { SwitchTo(Selected(), false); };
+        rename = ProfileButton("Rename", delegate { RenameCategory(); });
+        remove = ProfileButton("Delete", delegate { DeleteCategory(); });
+        categoryActions = ProfileActions(activate, rename, remove);
+
+        inDock = new CheckBox { Text = "Show in dock", AutoSize = true, Margin = new Padding(4, 8, 3, 0) };
+        inDock.CheckedChanged += delegate { if (!filling) SetInDock(inDock.Checked); };
+        iconButton = ProfileButton("Dock icon…", delegate { PickIcon(); });
+        iconPreview = new PictureBox { Size = new Size(20, 20), SizeMode = PictureBoxSizeMode.Zoom, Margin = new Padding(4, 6, 0, 0) };
+        dockActions = ProfileActions(inDock, iconButton, iconPreview);
+        split.Panel1.Controls.Add(ProfilePanel("Categories", add, categories, categoryActions, dockActions));
+
+        browserTree = new BrowserTree { Dock = DockStyle.Fill, HideSelection = false, ShowLines = false, FullRowSelect = true,
+                                        ItemHeight = 30, Indent = 24, ImageList = treeIcons, BorderStyle = BorderStyle.None,
+                                        AccessibleName = "Browsers and profiles" };
+        browserTree.AfterSelect += delegate { UpdateButtons(); };
+        browserTree.DoubleClick += delegate { Assign(); };
+        browserTree.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            Assign();
+            e.SuppressKeyPress = true;
+        };
+        assign = Ui.Primary("Assign profile", true);
+        assign.Click += delegate { Assign(); };
+        split.Panel2.Controls.Add(ProfilePanel("Browsers & profiles", null, browserTree, ProfileActions(assign)));
+
+        var help = new TabHelp("Profiles",
+            "# Categories",
+            "Choose a category and select Set active, or double-click it to switch and close the window.",
+            "Select a browser profile on the right, then Assign profile to use it for the selected category.",
+            "# Show in dock",
+            "Pin a category next to the clock for one-click switching. Dock icon… changes that icon.",
+            "# Ask every time",
+            "Assign Ask every time to choose a browser for each link sent to that category.");
+        help.Margin = new Padding(6, 6, 0, 0);
+        var heading = new Panel { Dock = DockStyle.Top, Height = 40 };
+        heading.Controls.Add(Ui.Heading("Profiles", help, 16F));
+        var summary = new Panel { Dock = DockStyle.Top, Height = 92, Padding = new Padding(0, 0, 0, 12) };
+        summary.Controls.Add(Header());
+        categoriesPage.Controls.Add(split);
+        categoriesPage.Controls.Add(summary);
+        categoriesPage.Controls.Add(heading);
+
+        // Setup can leave the Profiles page hidden on first opening. Wait until it has room.
+        split.SizeChanged += delegate
+        {
+            if (splitReady || split.Width < 440) return;
+            splitReady = true;
+            split.SplitterDistance = (split.Width - split.SplitterWidth) / 2;
+            split.Panel1MinSize = 205;
+            split.Panel2MinSize = 205;
+        };
+    }
+
+    static Button ProfileButton(string text, EventHandler click)
+    {
+        var button = Ui.Button(text, click);
+        button.MinimumSize = new Size(56, Ui.ButtonHeight);
+        button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        button.Padding = new Padding(4, 0, 4, 0);
+        return button;
+    }
+
+    static FlowLayoutPanel ProfileActions(params Control[] controls)
+    {
+        var row = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                       WrapContents = false, Padding = new Padding(0, 4, 0, 1), BackColor = Ui.Bar };
+        row.Controls.AddRange(controls);
+        return row;
+    }
+
+    static Control ProfilePanel(string title, Button action, Control body, params Control[] footers)
+    {
+        var card = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8), BackColor = Ui.Bar };
+        card.Paint += (s, e) => ControlPaint.DrawBorder(e.Graphics, card.ClientRectangle, Ui.LineStrong, ButtonBorderStyle.Solid);
+        var heading = new Panel { Dock = DockStyle.Top, Height = 35, BackColor = Ui.Bar };
+        var label = new Label { Text = title, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
+                                Font = new Font("Segoe UI", 9.75F, FontStyle.Bold), ForeColor = Ui.Ink };
+        heading.Controls.Add(label);
+        if (action != null)
+        {
+            var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+            right.Controls.Add(action);
+            heading.Controls.Add(right);
+        }
+        card.Controls.Add(body);
+        card.Controls.Add(heading);
+        foreach (var footer in footers) card.Controls.Add(footer);
+        return card;
+    }
+
+    // Where links go right now, with the control to pause or resume routing.
     Control Header()
     {
-        var panel = new Panel { Dock = DockStyle.Top, Height = 62, BackColor = Ui.Bar };
-        headerIcon = new PictureBox { Left = 16, Top = 14, Size = new Size(32, 32), SizeMode = PictureBoxSizeMode.Zoom };
-        caption = new Label { Left = 58, Top = 9, Height = 18, AutoEllipsis = true, ForeColor = Ui.Muted };
-        header = new Label { Left = 58, Top = 26, Height = 27, AutoEllipsis = true, ForeColor = Ui.Ink, Font = new Font("Segoe UI", 14F, FontStyle.Bold) };
+        var panel = new Panel { Dock = DockStyle.Fill, BackColor = Ui.HelpBack, Padding = new Padding(12, 8, 12, 8) };
+        headerIcon = new PictureBox { Dock = DockStyle.Fill, Margin = new Padding(4, 12, 12, 10), SizeMode = PictureBoxSizeMode.Zoom };
+        caption = new Label { Dock = DockStyle.Top, Height = 18, AutoEllipsis = true, ForeColor = Ui.Muted };
+        header = new Label { Dock = DockStyle.Top, Height = 26, AutoEllipsis = true, ForeColor = Ui.Ink,
+                             Font = new Font(Font.FontFamily, 14F, FontStyle.Bold) };
+        browserDetail = new Label { Dock = DockStyle.Top, Height = 18, AutoEllipsis = true, ForeColor = Ui.Muted };
         pause = Ui.Button("Pause LinkPilot", delegate
         {
             Config.Paused = !Config.Paused;
             Save();
             Reload();
         });
-        pause.AutoSize = false;
-        pause.Size = new Size(116, Ui.ButtonHeight);
-        pause.Top = 17;
-        panel.Resize += delegate
-        {
-            pause.Left = panel.ClientSize.Width - pause.Width - 16;
-            caption.Width = header.Width = Math.Max(0, pause.Left - header.Left - 12);
-        };
-
-        panel.Controls.Add(headerIcon);
-        panel.Controls.Add(caption);
-        panel.Controls.Add(header);
-        panel.Controls.Add(pause);
-        panel.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = Ui.Line });
+        pause.Anchor = AnchorStyles.Right;
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 58));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var status = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
+        status.Controls.Add(browserDetail);
+        status.Controls.Add(header);
+        status.Controls.Add(caption);
+        layout.Controls.Add(headerIcon, 0, 0);
+        layout.Controls.Add(status, 1, 0);
+        layout.Controls.Add(pause, 2, 0);
+        panel.Controls.Add(layout);
         return panel;
     }
-
 
     // Everything in this window is ignored by Windows until LinkPilot is the default browser,
     // and that has to be set by hand in Settings. Without saying so, the whole thing just looks
@@ -347,10 +422,9 @@ partial class SwitchForm : Form
     {
         var strip = new Panel { Dock = DockStyle.Top, Height = 46, BackColor = Ui.WarnBack, Visible = !IsDefaultBrowser };
         strip.Padding = new Padding(10, 9, 12, 9);
-        var say = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
-        say.Controls.Add(new Label { AutoSize = true, ForeColor = Ui.Warn, Font = new Font(Font, FontStyle.Bold),
-                                     Margin = new Padding(3, 6, 0, 0),
-                                     Text = "⚠  Not switched on yet - links do not pass through LinkPilot" });
+        var say = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, ForeColor = Ui.Warn,
+                              Font = new Font(Font, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft,
+                              Text = "Windows opens links outside LinkPilot." };
         var open = Ui.Button("Set it up", delegate { ShowSetup(); });
         open.AutoSize = false;
         open.Dock = DockStyle.Right;
@@ -365,88 +439,83 @@ partial class SwitchForm : Form
     public int BrowserCount { get { return browserTree.Nodes.Cast<TreeNode>().Count(t => !IsAskNode(t)); } }
     public int ProfileCount { get { int n = 0; foreach (TreeNode t in browserTree.Nodes) if (!IsAskNode(t)) n += t.Nodes.Count; return n; } }
     static bool IsAskNode(TreeNode t) { var b = t.Tag as Browser; return b != null && b.Exe == Category.AskExe; }
-    public int SwitchButtonCount { get { return switchRow.Controls.OfType<Button>().Count(); } }
-    public string TabNames { get { return string.Join(", ", tabs.TabPages.Cast<TabPage>().Select(p => p.Text)); } }
+    public int SwitchButtonCount { get { return activate.Visible ? 1 : 0; } }
+    public string TabNames { get { return string.Join(", ", pages.Select(p => p.Text)); } }
 
-    // Opens a tab by its name ("Rules", "Shortcuts"...) - for the dock menu and the tests.
+    // Also accepts names used by the tray and earlier versions of the setup guide.
     public void ShowTabNamed(string name)
     {
-        foreach (TabPage p in tabs.TabPages)
-            if (p.Text.StartsWith(name, StringComparison.OrdinalIgnoreCase)) { tabs.SelectedTab = p; ShowTab(); return; }
+        if (string.Equals(name, "Categories", StringComparison.OrdinalIgnoreCase)) name = "Profiles";
+        if (name.StartsWith("About", StringComparison.OrdinalIgnoreCase)) name = "App";
+        var page = pages.FirstOrDefault(p => p.Text.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+        if (page == null) return;
+        if (navigation[page].Checked) ShowTab();
+        else navigation[page].Checked = true;
     }
 
-    // Each tab's contents are built once and kept - building them (110 tracking parts, 176 apps, the
-    // log) is what took a moment and flickered. A tab is built again only when config.txt has changed
-    // since, somewhere else than on that tab - a category added on Categories, rules switched off from
-    // the dock - so it always shows things as they are now. The tabs not opened yet are built quietly,
-    // one at a time, just after the window appears, so opening one is instant.
-    readonly Dictionary<TabPage, string> builtFor = new Dictionary<TabPage, string>();   // config.txt as it was then
-
-    // config.txt as the tabs see it: without the live category, the order of recent use and the Ask
-    // window's sort, which no tab shows. Every switch - from the dock, a shortcut, the bottom row -
-    // rewrites the first two lines, and with them every tab was built again the next time it was
-    // opened, which made Rules and Shortcuts slow to open.
-    static readonly string[] NotShown = { "active=", "recent-live=", "ask-sort=" };
-    static string TabsShape()
+    void SelectPage(Panel page)
     {
-        return string.Join("\n", Config.LastText.Split('\n').Where(l => !NotShown.Any(n => l.StartsWith(n, StringComparison.OrdinalIgnoreCase))));
+        if (selectedPage == page) return;
+        var previous = selectedPage;
+        pageHost.SuspendLayout();
+        try
+        {
+            selectedPage = page;
+            ShowTab();
+            page.Visible = true;
+            page.BringToFront();
+            previous.Visible = false;
+        }
+        finally { pageHost.ResumeLayout(); }
+    }
+
+    // Keep an opened page until settings that its controls display have changed elsewhere.
+    readonly Dictionary<Panel, string> builtFor = new Dictionary<Panel, string>();
+
+    string PageSettings(Panel page)
+    {
+        string[] prefixes = page == cleaningPage ? new[] { "clean", "unwrap" }
+                          : page == rulesPage ? new[] { "rule=", "rules=", "category=" }
+                          : page == shortcutsPage ? new[] { "shortcuts=", "next", "previous", "default-", "smart-queue=", "rules-key", "category=" }
+                          : page == settingsPage ? new[] { "appearance=", "taskbar=" }
+                          : page == aboutPage ? new[] { "check-updates=" }
+                          : page == logPage ? new[] { "log=" }
+                          : new string[0];
+        return string.Join("\n", Config.LastText.Split('\n').Where(line => prefixes.Any(prefix => line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))));
     }
 
     void ShowTab()
     {
         UpdateShortcutCapture();
-        Build(tabs.SelectedTab);
-        if (tabs.SelectedTab == shortcutsPage)   // now that the dock has let go of its keys
+        Build(selectedPage);
+        if (selectedPage == shortcutsPage)   // now that the dock has let go of its keys
             foreach (var page in shortcutsPage.Controls.OfType<ShortcutsPage>()) page.CheckAgain();
     }
 
-    void Build(TabPage page)
+    void Build(Panel page)
     {
         string was;
-        if (page == categoriesPage || (builtFor.TryGetValue(page, out was) && was == TabsShape())) return;
+        if (page == categoriesPage) return;
+        string settings = PageSettings(page);
+        if (builtFor.TryGetValue(page, out was) && was == settings) return;
         Control content = page == rulesPage ? new RulesPage(() => { Save(); Reload(); }, () => ShowTabNamed("Categories"))
                         : page == shortcutsPage ? new ShortcutsPage(ShortcutFree, () => { Save(); Reload(); })
                         : page == cleaningPage ? new CleaningPage(Save)
                         : page == logPage ? new LogPage(Save)
                         : page == statisticsPage ? new StatisticsPage()
+                        : page == settingsPage ? new SettingsPage(Save, () => { if (AppearanceChanged != null) AppearanceChanged(); })
                         : (Control)new AboutPage(Save, ShowSetup, ShowGuide);
         page.SuspendLayout();
         foreach (var old in page.Controls.Cast<Control>().ToList()) old.Dispose();
         page.Controls.Add(content);
         page.ResumeLayout();
-        Ui.HandCursors(content);
-        builtFor[page] = TabsShape();
-    }
-
-    // Once the window is up (or prepared unseen): the other tabs, one every 150 ms, so the window
-    // never waits for them.
-    void BuildTheRestQuietly()
-    {
-        if (quietStarted) return;
-        quietStarted = true;
-        var clock = new Timer { Interval = 150 };
-        clock.Tick += delegate
-        {
-            var next = tabs.TabPages.Cast<TabPage>().FirstOrDefault(p => p != categoriesPage && p != tabs.SelectedTab && !builtFor.ContainsKey(p));
-            if (next == null || IsDisposed) { clock.Stop(); clock.Dispose(); return; }
-            Build(next);
-            MakeReal(next);
-        };
-        clock.Start();
-    }
-
-    // Windows makes a control's own window only when it is first shown - for the long lists that is
-    // most of the wait. Asking for each one's handle makes them now, while nobody is looking.
-    static void MakeReal(Control c)
-    {
-        var handle = c.Handle;
-        foreach (Control child in c.Controls) MakeReal(child);
+        builtFor[page] = settings;
     }
 
     // Release the global shortcuts while their editor or the guide is in the foreground.
     void UpdateShortcutCapture()
     {
-        PauseKeys(windowActive && (setup != null && setup.Visible ? guideStep == 6 : tabs.SelectedTab == shortcutsPage));
+        PauseKeys(windowActive && (setup != null && setup.Visible ? guideStep == 6 : selectedPage == shortcutsPage));
     }
 
     void PauseKeys(bool pause)
@@ -478,7 +547,7 @@ partial class SwitchForm : Form
                 {
                     string pic = TreeIcon(b.Exe, p.Args) ?? own;
                     var child = new TreeNode(p.Name) { Tag = new object[] { b, p }, ImageKey = pic, SelectedImageKey = pic };
-                    if (p.Args.Length == 0) child.ForeColor = SystemColors.GrayText;   // "(as it opens normally)"
+                    if (p.Args.Length == 0) child.ForeColor = Ui.Muted;   // "(as it opens normally)"
                     node.Nodes.Add(child);
                 }
                 browserTree.Nodes.Add(node);
@@ -493,7 +562,7 @@ partial class SwitchForm : Form
                 using (var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath)) treeIcons.Images.Add(Category.AskExe, icon.ToBitmap());
                 var node = new TreeNode(ask.Name) { Tag = ask, NodeFont = new Font(bold, FontStyle.Bold),
                                                     ImageKey = Category.AskExe, SelectedImageKey = Category.AskExe };
-                node.Nodes.Add(new TreeNode(ask.Profiles[0].Name) { Tag = new object[] { ask, ask.Profiles[0] }, ForeColor = SystemColors.GrayText,
+                node.Nodes.Add(new TreeNode(ask.Profiles[0].Name) { Tag = new object[] { ask, ask.Profiles[0] }, ForeColor = Ui.Muted,
                                                                      ImageKey = Category.AskExe, SelectedImageKey = Category.AskExe });
                 browserTree.Nodes.Add(node);
                 node.Expand();
@@ -551,97 +620,53 @@ partial class SwitchForm : Form
 
         for (int i = 0; i < categoryList.Items.Count; i++)
             if (((Row)categoryList.Items[i]).Cat.Name == keep) categoryList.SelectedIndex = i;
-        if (categoryList.SelectedIndex < 0 && categoryList.Items.Count > 0) categoryList.SelectedIndex = 0;
+        if (categoryList.SelectedIndex < 0 && categoryList.Items.Count > 0)
+        {
+            int current = Config.Categories.FindIndex(c => string.Equals(c.Name, Config.Active, StringComparison.OrdinalIgnoreCase));
+            categoryList.SelectedIndex = Math.Max(0, current);
+        }
 
         ShowHeader();
         ShowBanner();
-        switchBar.Visible = !Config.Paused;
-
-        // one button per category, with its icon; the live one filled blue. Clicking it only closes
-        // the window, as switching does.
-        foreach (var old in switchRow.Controls.Cast<Control>().ToList())
-        {
-            var was = old as Button;
-            if (was != null && was.Image != null) was.Image.Dispose();
-            old.Dispose();
-        }
-        if (Config.Categories.Count > 0 && !Config.Paused)
-        {
-            switchRow.Controls.Add(new Label { Text = "Switch to:", AutoSize = true, Margin = new Padding(0, 9, 8, 0) });
-        }
-        foreach (var c in Config.Categories.Where(c => !Config.Paused))
-        {
-            var cat = c;
-            var b = new Button { Text = c.Name, Height = 32, AutoSize = true, Padding = new Padding(6, 0, 8, 0), Margin = new Padding(0, 0, 6, 0),
-                                 FlatStyle = FlatStyle.Flat, TextImageRelation = TextImageRelation.ImageBeforeText };
-            try { using (var icon = Tray.IconFor(c)) using (var big = icon.ToBitmap()) b.Image = new Bitmap(big, 16, 16); } catch { }
-            if (string.Equals(c.Name, Config.Active, StringComparison.OrdinalIgnoreCase))
-            {
-                b.Font = new Font(b.Font, FontStyle.Bold);
-                b.BackColor = Ui.Accent;
-                b.ForeColor = Color.White;
-                b.FlatAppearance.BorderSize = 0;
-            }
-            else
-            {
-                b.BackColor = Color.White;
-                b.FlatAppearance.BorderColor = Color.FromArgb(190, 190, 190);
-                b.FlatAppearance.MouseOverBackColor = Ui.Picked;
-            }
-            // the live one is chosen already - a click only closes the window
-            if (string.Equals(c.Name, Config.Active, StringComparison.OrdinalIgnoreCase)) b.Click += delegate { Close(); };
-            else b.Click += delegate { SwitchTo(cat); };
-            switchRow.Controls.Add(b);
-        }
         int rules = Config.Rules.Count(r => r.On);
-        rulesPage.Text = Config.RulesOn && rules > 0 ? "Rules (" + rules + ")" : "Rules";
+        navigation[rulesPage].Text = Config.RulesOn && rules > 0 ? "Rules (" + rules + ")" : "Rules";
         UpdateButtons();
     }
 
-    // The top line says where a link goes now: the live category (with a word about rules, if any
-    // are in use), or the original browser.
     void ShowHeader()
     {
         pause.Text = Config.Paused ? "Resume LinkPilot" : "Pause LinkPilot";
-        if (Config.Paused)
-        {
-            caption.Text = IsDefaultBrowser ? "Links go straight to " + Program.OriginalBrowserName() : "Links go straight to your default browser";
-            header.Text = "LinkPilot is paused";
-            if (headerIcon.Image != null) headerIcon.Image.Dispose();
-            using (var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath)) headerIcon.Image = icon.ToBitmap();
-            return;
-        }
-        int ticked = Config.Rules.Count(r => r.On);
         var live = Config.Current();
-        var shown = live;
-        bool rulesInUse = Config.RulesOn && ticked > 0;
-        if (!IsDefaultBrowser)
+        bool isDefault = IsDefaultBrowser;
+        var old = headerIcon.Image;
+        headerIcon.Image = null;
+        if (old != null) old.Dispose();
+
+        if (!isDefault || Config.Paused || live == null || !live.Works())
         {
-            // Windows sends links straight to the default browser - LinkPilot never sees them
-            string[] other = CurrentDefault();
-            caption.Text = "LinkPilot is not your default browser - links go straight to:";
-            header.Text = other != null ? other[0] : "your default browser";
-            var old = headerIcon.Image;
-            headerIcon.Image = null;
-            if (other != null && other[1] != null) try { using (var icon = Icon.ExtractAssociatedIcon(other[1])) headerIcon.Image = icon.ToBitmap(); } catch { }
-            if (old != null) old.Dispose();
-            return;
-        }
-        if (live != null)
-        {
-            caption.Text = rulesInUse ? "Links open in (unless a rule says otherwise):" : "Links open in:";
-            header.Text = live.Name + "   →   " + live.Shows;
+            string[] browser = CurrentOrOriginalBrowser(isDefault);
+            string name = browser != null ? browser[0] : "Default browser";
+            caption.Text = Config.Paused ? "Routing paused" : !isDefault ? "Windows default browser" : "Links open in";
+            header.Text = name;
+            browserDetail.Text = Config.Paused ? "Links open unchanged" : isDefault ? "No active category with a browser" : "Links bypass LinkPilot";
+            if (browser != null && !string.IsNullOrEmpty(browser[1]))
+                try { using (var icon = Icon.ExtractAssociatedIcon(browser[1])) headerIcon.Image = icon.ToBitmap(); } catch { }
         }
         else
         {
-            caption.Text = Config.Categories.Count == 0 ? "Nothing set up yet" : "No category is live - links open in:";
-            header.Text = Config.Categories.Count == 0 ? "Make a category, then pick a browser for it"
-                                                       : "Your original browser (" + Program.OriginalBrowserName() + ")";
+            caption.Text = Config.RulesOn && Config.Rules.Any(r => r.On) ? "Links open in unless a rule matches" : "Links open in";
+            header.Text = live.Name;
+            browserDetail.Text = live.Shows;
+            try { using (var icon = Tray.BrowserIcon(live)) headerIcon.Image = icon.ToBitmap(); } catch { }
         }
-        var oldIcon = headerIcon.Image;
-        if (shown != null) using (var icon = Tray.IconFor(shown)) headerIcon.Image = icon.ToBitmap();
-        else headerIcon.Image = null;
-        if (oldIcon != null) oldIcon.Dispose();
+        if (headerIcon.Image == null) headerIcon.Image = Icon.ToBitmap();
+    }
+
+    static string[] CurrentOrOriginalBrowser(bool linkPilotIsDefault)
+    {
+        if (!linkPilotIsDefault) return CurrentDefault();
+        string exe = Program.OriginalBrowserExe();
+        return exe.Length == 0 ? null : new[] { Program.BrowserName(exe), exe };
     }
 
     // one line in the category list: its icon, its name (and LIVE), and what it opens in
@@ -651,7 +676,7 @@ partial class SwitchForm : Form
         public Row(Category c, bool isLive)
         {
             Cat = c; Live = isLive;
-            try { using (var icon = Tray.IconFor(c)) Picture = icon.ToBitmap(); } catch { }
+            try { using (var icon = c.Works() ? Tray.BrowserIcon(c) : Tray.IconFor(c)) Picture = icon.ToBitmap(); } catch { }
         }
         public string Detail
         {
@@ -674,40 +699,40 @@ partial class SwitchForm : Form
         var r = e.Bounds;
         bool picked = (e.State & DrawItemState.Selected) != 0;
         using (var bg = new SolidBrush(picked ? Ui.Picked : categoryList.BackColor)) g.FillRectangle(bg, r);
-        // selected: a thin blue edge; live: a blue bar on the left - so the two never look alike
-        if (picked) using (var edge = new Pen(Ui.Accent)) g.DrawRectangle(edge, r.Left, r.Top, r.Width - 1, r.Height - 1);
-        if (row.Live) using (var bar = new SolidBrush(Ui.Accent)) g.FillRectangle(bar, r.Left, r.Top, 3, r.Height);
         if (row.Picture != null) g.DrawImage(row.Picture, r.Left + 10, r.Top + (r.Height - 28) / 2, 28, 28);
         int x = r.Left + 48;
-        using (var bold = new Font(Font, FontStyle.Bold))
+        int titleRight = r.Right - 6;
+        if (row.Live)
         {
-            TextRenderer.DrawText(g, row.Cat.Name, bold, new Point(x, r.Top + 6), SystemColors.WindowText, TextFormatFlags.NoPrefix);
-            if (row.Live)
+            using (var small = new Font(Font.FontFamily, 7.5F, FontStyle.Bold))
             {
-                int w = TextRenderer.MeasureText(g, row.Cat.Name, bold, Size.Empty, TextFormatFlags.NoPrefix).Width;
-                using (var small = new Font(Font.FontFamily, 7.5F, FontStyle.Bold))
+                int width = TextRenderer.MeasureText(g, "Active", small).Width + 6;
+                var badge = new Rectangle(r.Right - width - 8, r.Top + 8, width, 16);
+                var fill = Ui.Dark ? Color.FromArgb(36, 90, 51) : Color.FromArgb(194, 232, 202);
+                var ink = Ui.Dark ? Color.FromArgb(198, 240, 204) : Ui.Ok;
+                var previous = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var shape = new GraphicsPath())
+                using (var tint = new SolidBrush(fill))
                 {
-                    var tag = new Rectangle(x + w + 4, r.Top + 8, TextRenderer.MeasureText("LIVE", small).Width + 8, 15);
-                    var smooth = g.SmoothingMode;
-                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    using (var pill = new System.Drawing.Drawing2D.GraphicsPath())
-                    using (var fill = new SolidBrush(Ui.Accent))
-                    {
-                        int d = 6;   // the corners' size
-                        pill.AddArc(tag.Left, tag.Top, d, d, 180, 90);
-                        pill.AddArc(tag.Right - d, tag.Top, d, d, 270, 90);
-                        pill.AddArc(tag.Right - d, tag.Bottom - d, d, d, 0, 90);
-                        pill.AddArc(tag.Left, tag.Bottom - d, d, d, 90, 90);
-                        pill.CloseFigure();
-                        g.FillPath(fill, pill);
-                    }
-                    g.SmoothingMode = smooth;
-                    TextRenderer.DrawText(g, "LIVE", small, tag, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                    const int diameter = 8; // TrivioFlow's 4 px chip radius.
+                    shape.AddArc(badge.Left, badge.Top, diameter, diameter, 180, 90);
+                    shape.AddArc(badge.Right - diameter, badge.Top, diameter, diameter, 270, 90);
+                    shape.AddArc(badge.Right - diameter, badge.Bottom - diameter, diameter, diameter, 0, 90);
+                    shape.AddArc(badge.Left, badge.Bottom - diameter, diameter, diameter, 90, 90);
+                    shape.CloseFigure();
+                    g.FillPath(tint, shape);
                 }
+                g.SmoothingMode = previous;
+                TextRenderer.DrawText(g, "Active", small, badge, ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                titleRight = badge.Left - 6;
             }
         }
-        TextRenderer.DrawText(g, row.Detail, Font, new Rectangle(x, r.Top + 26, r.Right - x - 6, 18),
-                              row.Cat.Exe.Length > 0 ? SystemColors.GrayText : Ui.Warn, TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        var textFlags = TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
+        using (var bold = new Font(Font, FontStyle.Bold))
+            TextRenderer.DrawText(g, row.Cat.Name, bold, new Rectangle(x, r.Top + 6, Math.Max(0, titleRight - x), 19), Ui.Ink, textFlags);
+        TextRenderer.DrawText(g, row.Detail, Font, new Rectangle(x, r.Top + 26, Math.Max(0, r.Right - x - 8), 18),
+                              row.Cat.Exe.Length > 0 ? Ui.Muted : Ui.Warn, textFlags);
         if (e.Index < categoryList.Items.Count - 1 && !picked)
             using (var line = new Pen(Ui.Line)) g.DrawLine(line, x, r.Bottom - 1, r.Right - 8, r.Bottom - 1);
         if ((e.State & DrawItemState.Focus) != 0) e.DrawFocusRectangle();
@@ -721,21 +746,24 @@ partial class SwitchForm : Form
 
     void UpdateButtons()
     {
-        bool hasCat = Selected() != null;
-        bool hasProfile = browserTree.SelectedNode != null && browserTree.SelectedNode.Tag is object[];
-        rename.Enabled = remove.Enabled = hasCat;
-        assign.Enabled = hasCat && hasProfile;
-        assign.Text = hasCat ? "Use this for “" + Selected().Name + "”" : "Use this for the selected category";
+        var selection = Selected();
+        var node = browserTree.SelectedNode;
+        bool hasProfile = node != null && node.Tag is object[];
+        bool hasCategory = selection != null;
+        bool canSwitch = hasCategory && !Config.Paused && selection.Works() &&
+                         !string.Equals(selection.Name, Config.Active, StringComparison.OrdinalIgnoreCase);
+        activate.Visible = canSwitch;
+        categoryActions.Visible = hasCategory;
+        assign.Parent.Visible = hasCategory && hasProfile;
 
-        // the dock controls follow the selected category
+        // The dock controls follow the selected category.
         filling = true;
-        var sel = Selected();
-        inDock.Checked = sel != null && sel.InDock;
-        inDock.Enabled = sel != null && sel.Exe.Length > 0;     // pinning needs a browser to switch to
-        iconButton.Enabled = sel != null;
+        dockActions.Visible = hasCategory && selection.Exe.Length > 0;
+        inDock.Checked = hasCategory && selection.InDock;
+        iconButton.Visible = iconPreview.Visible = inDock.Checked;
         var old = iconPreview.Image;
-        if (sel != null) using (var icon = Tray.IconFor(sel)) iconPreview.Image = icon.ToBitmap();
-        else iconPreview.Image = null;
+        iconPreview.Image = null;
+        if (inDock.Checked) using (var icon = Tray.IconFor(selection)) iconPreview.Image = icon.ToBitmap();
         if (old != null) old.Dispose();
         filling = false;
     }
@@ -746,7 +774,7 @@ partial class SwitchForm : Form
     void Save()
     {
         Config.Save();
-        if (tabs != null && tabs.SelectedTab != null && builtFor.ContainsKey(tabs.SelectedTab)) builtFor[tabs.SelectedTab] = TabsShape();
+        if (selectedPage != null && builtFor.ContainsKey(selectedPage)) builtFor[selectedPage] = PageSettings(selectedPage);
         if (Saved != null) Saved();
     }
 
@@ -756,6 +784,7 @@ partial class SwitchForm : Form
         var c = Selected(); if (c == null) return;
         c.InDock = on;
         Save();
+        Reload();
     }
 
     // What the selected category's dock icon shows.
@@ -853,14 +882,15 @@ partial class SwitchForm : Form
         Reload();
     }
 
-    void SwitchTo(Category c)
+    void SwitchTo(Category c, bool close)
     {
         if (Config.Paused || c == null) return;
-        if (c.Exe.Length == 0)
-        { MessageBox.Show(this, "“" + c.Name + "” has no browser yet. Pick one on the right first."); return; }
+        if (!c.Works())
+        { MessageBox.Show(this, "Choose an available browser profile for “" + c.Name + "” first."); return; }
         Config.Active = c.Name;
         Save();
-        Close();
+        if (close) Close();
+        else { Reload(); categoryList.Focus(); }
     }
 
     // A one-line prompt. WinForms has no built-in one, and pulling in Visual Basic's just for this
@@ -915,7 +945,7 @@ class IconEditor : Form
         var previews = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(3, 0, 3, 8) };
         previews.Controls.Add(big);
         previews.Controls.Add(actual);
-        previews.Controls.Add(new Label { AutoSize = true, Margin = new Padding(12, 24, 3, 3), ForeColor = SystemColors.GrayText,
+        previews.Controls.Add(new Label { AutoSize = true, Margin = new Padding(12, 24, 3, 3), ForeColor = Ui.Muted,
                                           Text = "large, and at its real size" });
         table.Controls.Add(previews, 0, 0);
         table.SetColumnSpan(previews, 2);
@@ -966,19 +996,74 @@ class IconEditor : Form
     }
 }
 
-// The browsers and profiles list. Windows draws the small open / close arrow at a fixed size, which
-// is hard to hit, so the whole row of a browser does the same: one click anywhere on it - its name,
-// its icon, the space after - opens or closes its profiles. The arrows are drawn in the modern style
-// File Explorer uses.
+// The browser row opens or closes its profiles. Drawing the rows keeps both disclosure states
+// in the same slot while the native tree still handles keyboard navigation and selection.
 class BrowserTree : TreeView
 {
     [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     static extern int SetWindowTheme(IntPtr window, string app, string idList);
 
+    public BrowserTree() { DrawMode = TreeViewDrawMode.OwnerDrawAll; }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
         try { SetWindowTheme(Handle, "explorer", null); } catch { }
+    }
+
+    protected override void OnDrawNode(DrawTreeNodeEventArgs e)
+    {
+        var node = e.Node;
+        var g = e.Graphics;
+        var row = new Rectangle(0, e.Bounds.Top, ClientSize.Width, e.Bounds.Height);
+        bool selected = node == SelectedNode;
+        using (var surface = new SolidBrush(selected ? Ui.Picked : BackColor)) g.FillRectangle(surface, row);
+
+        int textLeft = node.Bounds.Left;
+        var images = ImageList;
+        int imageWidth = images != null ? images.ImageSize.Width : 0;
+        int imageLeft = textLeft - imageWidth - 3;
+        if (images != null && !string.IsNullOrEmpty(node.ImageKey))
+        {
+            int index = images.Images.IndexOfKey(node.ImageKey);
+            if (index >= 0)
+                images.Draw(g, imageLeft, row.Top + (row.Height - images.ImageSize.Height) / 2, index);
+        }
+        if (node.Nodes.Count != 0)
+            DrawChevron(g, imageLeft - 20, row.Top + (row.Height - 16) / 2, node.IsExpanded);
+
+        var text = new Rectangle(textLeft, row.Y, Math.Max(0, row.Right - textLeft - 4), row.Height);
+        TextRenderer.DrawText(g, node.Text, node.NodeFont ?? Font, text,
+                              node.ForeColor.IsEmpty ? ForeColor : node.ForeColor,
+                              TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                              TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.PreserveGraphicsClipping);
+        if (selected && Focused) ControlPaint.DrawFocusRectangle(g, row, Ui.Ink, Ui.Picked);
+    }
+
+    static void DrawChevron(Graphics g, int x, int y, bool expanded)
+    {
+        // TrivioFlow disclosure, rotated 90 degrees about (8,8) for the open state.
+        Point[] points = expanded
+            ? new[] { new Point(x + 12, y + 6), new Point(x + 8, y + 10), new Point(x + 4, y + 6) }
+            : new[] { new Point(x + 6, y + 4), new Point(x + 10, y + 8), new Point(x + 6, y + 12) };
+        var previous = g.SmoothingMode;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var stroke = new Pen(Ui.Muted, 1.5F) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            g.DrawLines(stroke, points);
+        g.SmoothingMode = previous;
+    }
+
+    TreeNode RowAt(Point point)
+    {
+        var hit = HitTest(point).Node;
+        if (hit != null) return hit;
+        for (var node = TopNode; node != null; node = node.NextVisibleNode)
+        {
+            var bounds = node.Bounds;
+            if (bounds.Height == 0 || point.Y < bounds.Top) break;
+            if (point.Y < bounds.Bottom) return node;
+        }
+        return null;
     }
 
     // A browser's row - anywhere on it, its arrow included - opens or closes on the very press of the
@@ -993,8 +1078,8 @@ class BrowserTree : TreeView
         if (m.Msg == WM_LBUTTONDOWN || m.Msg == WM_LBUTTONDBLCLK)
         {
             var at = new Point((short)(m.LParam.ToInt64() & 0xFFFF), (short)((m.LParam.ToInt64() >> 16) & 0xFFFF));
-            var node = HitTest(at).Node;
-            if (node != null && node.Level == 0)
+            var node = RowAt(at);
+            if (node != null && node.Nodes.Count != 0)
             {
                 if (!Focused) Focus();
                 node.Toggle();
@@ -1008,7 +1093,7 @@ class BrowserTree : TreeView
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        var node = GetNodeAt(e.Location);
-        Cursor = node != null && node.Level == 0 ? Cursors.Hand : Cursors.Default;
+        var node = RowAt(e.Location);
+        Cursor = node != null && node.Nodes.Count != 0 ? Cursors.Hand : Cursors.Default;
     }
 }

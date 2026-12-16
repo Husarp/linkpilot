@@ -100,7 +100,7 @@ class ChooseTile : WatchingTile(Tiles.choose) {
         if (cats.isEmpty()) return
         val names = cats.map { "${it.name}  -  ${Browsers.label(this, it)}" }.toTypedArray()
         val now = cats.indexOfFirst { it.name == store.live()?.name }
-        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        val dialog = AlertDialog.Builder(this, store.browserDialogTheme(resources.configuration))
             .setTitle("Links open in")
             .setSingleChoiceItems(names, now) { d, i ->
                 if (!store.paused) store.active = cats[i].name

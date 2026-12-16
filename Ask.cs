@@ -79,7 +79,7 @@ class AskForm : Form
         MinimizeBox = false; MaximizeBox = false;
         StartPosition = FormStartPosition.Manual;
         TopMost = true;              // it waits for an answer - it must not open behind the app you clicked in
-        BackColor = SystemColors.Window;
+        BackColor = Ui.Surface;
 
         Uri u;
         site = Uri.TryCreate(url ?? "", UriKind.Absolute, out u) && (u.Scheme == "http" || u.Scheme == "https") ? RulesPage.SiteOf(url) : "";
@@ -111,7 +111,7 @@ class AskForm : Form
         sort.SelectedIndex = at >= 0 ? at : 1;
         sort.SelectedIndexChanged += delegate { Fill(); };
         sortRow.Controls.Add(new Label { Text = "Open it in:", Dock = DockStyle.Left, AutoSize = true, Font = bold, Padding = new Padding(0, 4, 0, 0) });
-        sortRow.Controls.Add(new Label { Text = "Sort by", Dock = DockStyle.Right, AutoSize = true, ForeColor = SystemColors.GrayText,
+        sortRow.Controls.Add(new Label { Text = "Sort by", Dock = DockStyle.Right, AutoSize = true, ForeColor = Ui.Muted,
                                          Padding = new Padding(0, 4, 4, 0) });
         sortRow.Controls.Add(sort);  // added last, so it is docked first: at the right edge
 
@@ -206,18 +206,18 @@ class AskForm : Form
         bool selected = (e.State & DrawItemState.Selected) != 0;
         using (var bg = new SolidBrush(selected ? Ui.Picked : list.BackColor)) g.FillRectangle(bg, r);
         if (e.Index < 9)
-            TextRenderer.DrawText(g, (e.Index + 1).ToString(), bold, new Rectangle(r.Left, r.Top, 26, r.Height), SystemColors.GrayText,
+            TextRenderer.DrawText(g, (e.Index + 1).ToString(), bold, new Rectangle(r.Left, r.Top, 26, r.Height), Ui.Muted,
                                   TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         if (row.Picture != null) g.DrawImage(row.Picture, r.Left + 28, r.Top + (r.Height - 24) / 2, 24, 24);
         int x = r.Left + 62;
         string used = row.Links == 0 ? "not used yet"
                     : (row.Links == 1 ? "1 link" : row.Links + " links") + "  ·  " + When(row.Last);
         int usedWidth = TextRenderer.MeasureText(g, used, small, Size.Empty, TextFormatFlags.NoPrefix).Width;
-        TextRenderer.DrawText(g, row.Cat.Name, bold, new Rectangle(x, r.Top + 3, r.Right - x - usedWidth - 14, 18), SystemColors.WindowText,
+        TextRenderer.DrawText(g, row.Cat.Name, bold, new Rectangle(x, r.Top + 3, r.Right - x - usedWidth - 14, 18), Ui.Ink,
                               TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-        TextRenderer.DrawText(g, row.Cat.Shows, Font, new Rectangle(x, r.Top + 20, r.Right - x - 8, 17), SystemColors.GrayText,
+        TextRenderer.DrawText(g, row.Cat.Shows, Font, new Rectangle(x, r.Top + 20, r.Right - x - 8, 17), Ui.Muted,
                               TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-        TextRenderer.DrawText(g, used, small, new Point(r.Right - usedWidth - 6, r.Top + 5), SystemColors.GrayText, TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g, used, small, new Point(r.Right - usedWidth - 6, r.Top + 5), Ui.Muted, TextFormatFlags.NoPrefix);
         if (e.Index < list.Items.Count - 1)
             using (var line = new Pen(Ui.Line)) g.DrawLine(line, r.Left + 8, r.Bottom - 1, r.Right - 8, r.Bottom - 1);
         if ((e.State & DrawItemState.Focus) != 0) e.DrawFocusRectangle();

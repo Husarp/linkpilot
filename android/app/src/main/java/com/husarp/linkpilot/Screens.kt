@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -32,10 +33,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -49,6 +55,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,23 +67,35 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -92,8 +111,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -194,153 +216,279 @@ fun AppIcon(pkg: String) {
 
 // A small icon in front of a name, in a line of text - nothing if there is none.
 @Composable
+private fun visibleAppIcon(m: Model, key: String): ImageBitmap? {
+    val icon by produceState(m.cachedAppIcon(key), m, key) {
+        value = m.cachedAppIcon(key)
+        if (key.isNotEmpty() && value == null) value = withContext(Dispatchers.IO) { m.appIcon(key) }
+    }
+    return icon
+}
+
+@Composable
+internal fun visibleCategoryIcon(m: Model, category: Category?): ImageBitmap? {
+    val icon by produceState(category?.let(m::cachedIcon), m, category) {
+        value = category?.let(m::cachedIcon)
+        if (category != null && value == null) value = withContext(Dispatchers.IO) { m.icon(category) }
+    }
+    return icon
+}
+
+@Composable
 fun SmallIcon(picture: androidx.compose.ui.graphics.ImageBitmap?) {
-    if (picture == null) return
-    Image(picture, null, Modifier.size(20.dp))
+    if (picture != null) Image(picture, null, Modifier.size(20.dp))
+    else Spacer(Modifier.size(20.dp))
     Spacer(Modifier.width(6.dp))
 }
 
 // A category's browser icon - with the work badge if it is in the work profile. Kept by the Model.
 @Composable
-fun CategoryIcon(m: Model, c: Category) {
-    val picture = remember(c) { m.icon(c) }
-    if (picture != null) Image(picture, null, Modifier.size(36.dp)) else Spacer(Modifier.size(36.dp))
+fun CategoryIcon(m: Model, c: Category, size: Dp = 36.dp) {
+    val picture = visibleCategoryIcon(m, c)
+    if (picture != null) Image(picture, null, Modifier.size(size)) else Spacer(Modifier.size(size))
 }
 
 private val cardItem @Composable get() = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
 
-// ---- Home: default browser, categories ------------------------------------------------------------
+// ---- Profiles and settings -------------------------------------------------------------------------
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HomeTab(m: Model, makeDefault: () -> Unit, openSettings: () -> Unit, showSetup: () -> Unit, showGuide: () -> Unit) {
+fun HomeTab(m: Model, makeDefault: () -> Unit) {
     val ctx = LocalContext.current
     m.tick
     val store = m.store
-    val cats = store.categories
+    val categories = store.categories
     val live = store.live()
-    val isDefault = m.isDefault
-    var adding by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf<Category?>(null) }   // asked first - there is no undo
+    val relayed = Profiles.relayTarget(ctx) != null
+    val listState = rememberLazyListState()
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var managing by rememberSaveable { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Category?>(null) }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { PageTitle("LinkPilot") }
-        item {
-            SectionCard(if (store.paused) "LinkPilot is paused" else "LinkPilot is on") {
-                SwitchRow("Pause LinkPilot", "Pass links through unchanged and stop shortcuts and logging", store.paused) {
-                    store.paused = it
-                    m.changed()
-                }
-            }
-        }
-        if (!store.paused && Updates.showBanner(ctx)) item { UpdateBanner() }
-        if (Profiles.isWorkCopy(ctx)) item {
-            val passes = Profiles.relayTarget(ctx) != null
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("LinkPilot in your work profile", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(if (passes) "It passes every link from work apps to LinkPilot in your personal profile - its categories " +
-                                     "and rules decide, and can name work apps. Set everything up there; here, only make " +
-                                     "LinkPilot this profile's default browser."
-                         else "It cannot reach LinkPilot in your personal profile (not installed there, or not allowed to " +
-                              "connect), so for now it decides by itself, with the settings here.",
-                         style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-        if (!store.paused) item {
-            if (isDefault) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("✓  Your links pass through LinkPilot", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Cleaned, then opened in the live category's browser.", style = MaterialTheme.typography.bodyMedium)
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().fadeMoreBelow(listState),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (!store.paused && Updates.showBanner(ctx)) item(key = "update") { UpdateBanner() }
+        item(key = "routing-overview") { RoutingOverview(m, live, relayed, makeDefault) }
+        item(key = "profile-actions") {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    "Profiles", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(vertical = 10.dp),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (categories.isNotEmpty()) {
+                        TextButton(onClick = { managing = !managing }) { Text(if (managing) "Done" else "Manage") }
                     }
+                    TextButton(onClick = { adding = true }) { Text("Add profile") }
+                }
+            }
+        }
+        if (categories.isEmpty()) {
+            item {
+                Text("Add a browser profile to choose where links open.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else items(categories, key = { "profile/${it.name}" }) { category ->
+            val current = category.name == live?.name
+            val installed = m.isInstalled(category)
+            ProfileRow(
+                m, category,
+                selected = current,
+                active = current && m.isDefault && !store.paused && !relayed && installed,
+                onSelect = if (managing || !installed || store.paused || relayed) null else {
+                    { if (!current) { store.active = category.name; m.changed() } }
+                },
+                onRemove = if (managing) { { removing = category } } else null,
+            )
+        }
+        if (Profiles.isWorkCopy(ctx) && !relayed) item {
+            Text(
+                "This work profile routes links on its own until it can connect to LinkPilot in your personal profile.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    if (adding) AddCategoryDialog(m) { adding = false }
+    removing?.let { category ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${category.name}?") },
+            text = { Text("Rules for this profile stay saved. LinkPilot skips them until the profile is added again.") },
+            confirmButton = { TextButton(onClick = {
+                store.categories = store.categories.filter { it.name != category.name }
+                if (store.categories.isEmpty()) managing = false
+                removing = null
+                m.changed()
+            }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RoutingOverview(m: Model, live: Category?, relayed: Boolean, makeDefault: () -> Unit) {
+    val store = m.store
+    val colors = MaterialTheme.colorScheme
+    val active = m.isDefault && !store.paused && !relayed && live != null && m.isInstalled(live)
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = if (active) colors.primaryContainer else colors.surfaceContainerHigh),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (active) {
+                Text("Links open in", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CategoryIcon(m, live, 44.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(live.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        Text(m.label(live), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    }
+                }
+                if (store.rulesOn && store.rules.any { it.on }) {
+                    Text("Matching rules can choose a different browser.", style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Not your default browser yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        val now = m.currentDefault
-                        Text((if (now != null) "Links go straight to $now. " else "") +
-                             "LinkPilot can only choose for links it gets. Android asks you to confirm.",
-                             style = MaterialTheme.typography.bodyMedium)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Button(onClick = makeDefault) { Text("Make it the default") }
-                            TextButton(onClick = openSettings) { Text("Open settings") }
-                        }
+                val (title, detail) = when {
+                    store.paused -> "LinkPilot is paused" to "Links pass through unchanged."
+                    !m.isDefault -> "Set your default browser" to
+                        (m.currentDefault?.let { "Android currently sends links to $it." }
+                            ?: "Choose LinkPilot in Android settings to route links here.")
+                    relayed -> "Managed in your personal profile" to "This copy forwards work links to your personal LinkPilot settings."
+                    live == null -> "No active profile" to "Android lets you choose a browser until a profile is available."
+                    else -> "Browser unavailable" to "Choose another profile or reinstall ${m.label(live)}."
+                }
+                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (store.paused) {
+                    Button(onClick = { store.paused = false; m.changed() }) { Text("Resume") }
+                } else {
+                    if (!m.isDefault) Button(onClick = makeDefault) { Text("Make default") }
+                    OutlinedButton(onClick = { store.paused = true; m.changed() }) { Text("Pause") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileRow(
+    m: Model, category: Category, selected: Boolean, active: Boolean,
+    onSelect: (() -> Unit)?, onRemove: (() -> Unit)?,
+) {
+    val colors = MaterialTheme.colorScheme
+    val modifier = Modifier.fillMaxWidth().let { row ->
+        if (onSelect == null) row else row.selectable(selected, onClick = onSelect, role = Role.RadioButton)
+    }
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = if (active) colors.primaryContainer else colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                CategoryIcon(m, category)
+                Column(Modifier.weight(1f)) {
+                    Text(category.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (m.isInstalled(category)) m.label(category) else "Browser unavailable",
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                    )
+                }
+                if (active) Tag("Active", colors.surface, colors.primary)
+                else if (selected) Tag("Selected", colors.secondaryContainer, colors.onSecondaryContainer)
+            }
+            if (onRemove != null) TextButton(
+                onClick = onRemove,
+                modifier = Modifier.align(Alignment.End).semantics { contentDescription = "Remove ${category.name}" },
+            ) { Text("Remove") }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LinkPilotSettings(m: Model, makeDefault: () -> Unit, openSettings: () -> Unit) {
+    val listState = rememberLazyListState()
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().fadeMoreBelow(listState),
+        contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            SectionCard("Appearance") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Appearance.entries.forEach { option ->
+                        FilterChip(
+                            selected = m.appearance == option,
+                            onClick = { m.changeAppearance(option) },
+                            label = { Text(option.name) },
+                        )
                     }
                 }
             }
         }
-        if (!store.paused) item {
-            SectionCard("Links open in", "Tap a category to make it live", info = listOf(
-                "Category: a name (Work, Home...) and the browser its links open in.",
-                "Live: the category links go to, unless a rule says otherwise.",
-                "Work profile (Island): its browsers can be used too - install LinkPilot there as well (in Island: " +
-                    "clone it). Add a category then lists them, and says if anything else is needed.",
-                "Links tapped in work apps: make LinkPilot the work profile's default browser too - it passes them here, " +
-                    "so these categories and rules decide for them as well.")) {
-                if (cats.isEmpty()) Column {
-                    Text("No categories yet.", fontWeight = FontWeight.Bold)
-                    Text("Each category is a browser - tap Add a category.", style = MaterialTheme.typography.bodyMedium,
-                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+        item {
+            val current = m.currentDefault
+            val status = when {
+                m.isDefault -> "LinkPilot is your default browser."
+                current != null -> "$current is your default browser."
+                else -> "Choose who handles links from Android apps."
+            }
+            SectionCard("Default browser", status) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!m.isDefault) Button(onClick = makeDefault) { Text("Make default") }
+                    TextButton(onClick = openSettings) { Text("Open Android settings") }
                 }
-                cats.forEach { c ->
-                    val isLive = c.name == live?.name
-                    ListItem(
-                        // the live one stands out, as on Windows
-                        colors = if (isLive) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.primaryContainer) else cardItem,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { store.active = c.name; m.changed() },
-                        leadingContent = { Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = isLive, onClick = { store.active = c.name; m.changed() })
-                            CategoryIcon(m, c)
-                        } },
-                        headlineContent = { Row(verticalAlignment = Alignment.CenterVertically) {
-                            // a long name gives way, so the tag always shows
-                            Text(c.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                 modifier = Modifier.weight(1f, fill = false))
-                            if (isLive) {
-                                Spacer(Modifier.width(8.dp))
-                                Tag("LIVE", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
-                            }
-                        } },
-                        supportingContent = { Text(if (m.isInstalled(c)) m.label(c) else "Browser not installed") },
-                        trailingContent = {
-                            IconButton(onClick = { removing = c }) { Icon(Icons.Default.Delete, "Remove") }
-                        })
-                }
-                val addOne = @Composable { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add a category") }
-                if (cats.isEmpty()) Button(onClick = { adding = true }) { addOne() }
-                else OutlinedButton(onClick = { adding = true }) { addOne() }
             }
         }
+    }
+}
+
+@Composable
+fun LinkPilotAppInfo(m: Model, showSetup: () -> Unit, showGuide: () -> Unit) {
+    val ctx = LocalContext.current
+    val listState = rememberLazyListState()
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().fadeMoreBelow(listState),
+        contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         item { UpdateSection(m) }
         item {
-            SectionCard("About", "Your links stay on this phone", info = listOf(
-                "Offline: your links, categories, rules and link log never leave the phone. The only connection is to " +
-                    "GitHub, to ask for a newer version and download it (Updates, above).",
-                "Private: your categories, rules and link log stay on this phone.",
-                "Some links never reach it: apps with their own built-in browser (Instagram, Facebook), some Google apps " +
-                    "(they always use Chrome), and links an installed app opens itself (YouTube).",
-                "Updates: checked when the app opens or you come back to it; Update downloads the new version inside the " +
-                    "app and hands it to Android's installer.")) {
+            SectionCard("About LinkPilot", "Your links stay on this phone", info = listOf(
+                "LinkPilot can route links from other apps when it is your default browser.",
+                "Some apps open links themselves. Those links never reach LinkPilot.",
+                "To use a browser in your work profile, install LinkPilot in that profile too.",
+            )) {
                 val version = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
-                Text("Version $version · made for personal use · © 2026 Husarp",
-                     style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = showGuide) { Text("Take the short guide again") }
+                Text("Version $version · © 2026 Husarp", style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = showGuide) { Text("Take the short guide") }
                 TextButton(onClick = showSetup) { Text("Show the setup again") }
             }
         }
     }
-    if (adding) AddCategoryDialog(m) { adding = false }
-    removing?.let { c ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove the category ${c.name}?") },
-            text = { Text("Rules that send links to it stay, and are skipped until there is a category with that name again.") },
-            confirmButton = { TextButton(onClick = {
-                store.categories = store.categories.filter { it.name != c.name }; removing = null; m.changed()
-            }) { Text("Remove") } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } })
+}
+
+private fun Modifier.fadeMoreBelow(state: LazyListState): Modifier = graphicsLayer {
+    compositingStrategy = CompositingStrategy.Offscreen
+}.drawWithContent {
+    drawContent()
+    if (state.canScrollForward) {
+        drawRect(
+            Brush.verticalGradient(
+                colors = listOf(Color.Black, Color.Transparent),
+                startY = (size.height - 36.dp.toPx()).coerceAtLeast(0f),
+                endY = size.height,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
     }
 }
 
@@ -357,30 +505,40 @@ fun AddCategoryDialog(m: Model, close: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Add a category") },
+        title = { Text("Add a profile") },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name - Work, Home...") }, singleLine = true,
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Profile name") }, singleLine = true,
                                   isError = taken, supportingText = { if (taken) Text("There is one with this name already") })
-                Text("Its browser", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                Text("Browser", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
                 if (browsers.isEmpty()) Text("No browsers found on this phone.")
                 browsers.forEach { b ->
                     val c = Category("", b.pkg)
-                    Row(Modifier.fillMaxWidth().clickable { pick(c, b.label) }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = chosen == c, onClick = { pick(c, b.label) })
-                        AppIcon(b.pkg); Spacer(Modifier.width(8.dp)); Text(b.label)
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .selectable(chosen == c, onClick = { pick(c, b.label) }, role = Role.RadioButton),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadioButton(selected = chosen == c, onClick = null)
+                        AppIcon(b.pkg)
+                        Text(b.label)
                     }
                 }
                 others.forEach { user -> WorkProfileBrowsers(m, user, chosen) { c, label -> pick(c, label) } }
             }
         },
         confirmButton = {
-            TextButton(enabled = chosen != null && name.isNotBlank() && !taken, onClick = {
-                val store = m.store
-                store.categories = store.categories + chosen!!.copy(name = name.trim())
-                if (store.categories.size == 1) store.active = name.trim()
-                m.changed(); close()
-            }) { Text("Add") }
+            val browser = chosen
+            if (browser != null && name.isNotBlank() && !taken) {
+                TextButton(onClick = {
+                    val store = m.store
+                    store.categories = store.categories + browser.copy(name = name.trim())
+                    if (store.categories.size == 1) store.active = name.trim()
+                    m.changed()
+                    close()
+                }) { Text("Add") }
+            }
         },
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
 }
@@ -558,7 +716,9 @@ fun RulesTab(m: Model) {
     var adding by remember { mutableStateOf<String?>(null) }   // "app", "address" or "word": the rule being added
     var removing by remember { mutableStateOf<Int?>(null) }    // the rule asked about, by its place
 
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val listState = rememberLazyListState()
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().fadeMoreBelow(listState),
+               contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { PageTitle("Link rules", "Send some links to their own category") }
         item { RulePreviewCard(m) }
         item {
@@ -571,29 +731,9 @@ fun RulesTab(m: Model) {
                 HorizontalDivider()
                 if (rules.isEmpty()) Column {
                     Text("No rules yet.", fontWeight = FontWeight.Bold)
-                    Text(if (cats.size < 2) "Add a second category on Home first."
+                    Text(if (cats.size < 2) "Add a second profile first."
                          else "Send links from one app or site to its own category.",
                          style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                rules.forEachIndexed { i, r ->
-                    val target = cats.firstOrNull { it.name.equals(r.category, ignoreCase = true) }
-                    ListItem(
-                        colors = cardItem,
-                        leadingContent = { Switch(checked = r.on, onCheckedChange = { on ->
-                            store.rules = rules.toMutableList().also { it[i] = r.copy(on = on) }; m.changed() }) },
-                        // the app's icon (app rules), and the icon of the browser its links open in
-                        headlineContent = { Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (r.byApp) SmallIcon(remember(r.match, r.profile) { m.appIcon(Profiles.appKey(r.match, r.profile)) })
-                            Text(if (r.byApp) "From ${r.shown}" else if (r.byWord) "Word: ${r.shown}" else r.shown)
-                        } },
-                        supportingContent = { Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("→ ")
-                            if (target != null) SmallIcon(remember(target) { m.icon(target) })
-                            Text(r.category + if (target == null) "  (category gone - skipped)" else "")
-                        } },
-                        trailingContent = {
-                            IconButton(onClick = { removing = i }) { Icon(Icons.Default.Delete, "Remove") }
-                        })
                 }
                 Text("Add a rule:", style = MaterialTheme.typography.titleSmall)
                 // a label too long for its button goes onto two lines; all three keep the same height
@@ -608,6 +748,26 @@ fun RulesTab(m: Model) {
                         }
                 }
             }
+        }
+        itemsIndexed(rules) { i, r ->
+            val target = cats.firstOrNull { it.name.equals(r.category, ignoreCase = true) }
+            ListItem(
+                colors = cardItem,
+                leadingContent = { Switch(checked = r.on, onCheckedChange = { on ->
+                    store.rules = rules.toMutableList().also { it[i] = r.copy(on = on) }; m.changed() }) },
+                // the app's icon (app rules), and the icon of the browser its links open in
+                headlineContent = { Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (r.byApp) SmallIcon(visibleAppIcon(m, Profiles.appKey(r.match, r.profile)))
+                    Text(if (r.byApp) "From ${r.shown}" else if (r.byWord) "Word: ${r.shown}" else r.shown)
+                } },
+                supportingContent = { Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("→ ")
+                    if (target != null) SmallIcon(visibleCategoryIcon(m, target))
+                    Text(r.category + if (target == null) "  (category gone - skipped)" else "")
+                } },
+                trailingContent = {
+                    IconButton(onClick = { removing = i }) { Icon(Icons.Default.Delete, "Remove") }
+                })
         }
     }
     adding?.let { kind -> AddRuleDialog(m, kind) { adding = null } }
@@ -689,6 +849,7 @@ private fun previewRouting(ctx: Context, store: Store, url: String, source: Stri
 @Composable
 private fun PreviewSourceDialog(m: Model, close: () -> Unit, select: (String) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(m) { m.loadRuleApps() }
     val apps = m.ruleApps
     val visible = remember(apps, search) {
         apps.orEmpty().filter { it.label.contains(search.trim(), ignoreCase = true) || it.pkg.contains(search.trim(), ignoreCase = true) }
@@ -706,7 +867,7 @@ private fun PreviewSourceDialog(m: Model, close: () -> Unit, select: (String) ->
                     items(visible, key = { Profiles.appKey(it.pkg, it.profile) }) { app ->
                         val key = Profiles.appKey(app.pkg, app.profile)
                         ListItem(headlineContent = { Text(app.label) },
-                                 leadingContent = { SmallIcon(remember(key) { m.appIcon(key) }) },
+                                 leadingContent = { SmallIcon(visibleAppIcon(m, key)) },
                                  modifier = Modifier.clickable { select(key) })
                     }
                 }
@@ -729,8 +890,7 @@ fun AddRuleDialog(m: Model, kind: String, close: () -> Unit) {
     fun pick(site: String) { field = TextFieldValue(site, TextRange(site.length)) }
     var app by remember { mutableStateOf<Browsers.App?>(null) }
     var search by remember { mutableStateOf("") }
-    // Both profiles' apps, with their names and icons, were read by the Model when the app started
-    // (away from the screen) - so the list opens at once, and only the rows on screen are drawn.
+    LaunchedEffect(m, byApp) { if (byApp) m.loadRuleApps() }
     val all = m.ruleApps
     val recent = remember { store.recentApps.map { key -> Profiles.splitKey(key).let { (pkg, p) -> Browsers.App(pkg, m.appLabel(key), p) } } }
     fun key(a: Browsers.App) = Profiles.appKey(a.pkg, a.profile)
@@ -773,7 +933,7 @@ fun AddRuleDialog(m: Model, kind: String, close: () -> Unit) {
                             items(shown, key = { key(it) }) { a ->
                                 Row(Modifier.fillMaxWidth().clickable { app = a }, verticalAlignment = Alignment.CenterVertically) {
                                     RadioButton(selected = same(a, app), onClick = { app = a })
-                                    val icon = remember(key(a)) { m.appIcon(key(a)) }
+                                    val icon = visibleAppIcon(m, key(a))
                                     if (icon != null) Image(icon, null, Modifier.size(36.dp)) else Spacer(Modifier.size(36.dp))
                                     Spacer(Modifier.width(8.dp)); Text(a.label)
                                 }
@@ -872,13 +1032,13 @@ fun CategoryChoice(m: Model, chosen: String?, choose: (String) -> Unit) {
         Spacer(Modifier.width(12.dp))
         Box {
             OutlinedButton(onClick = { open = true }) {
-                cats.firstOrNull { it.name == chosen }?.let { SmallIcon(remember(it) { m.icon(it) }) }
+                cats.firstOrNull { it.name == chosen }?.let { SmallIcon(visibleCategoryIcon(m, it)) }
                 Text((chosen ?: "Choose") + "  ▾")
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 cats.forEach { c ->
                     DropdownMenuItem(text = { Text(c.name) }, onClick = { choose(c.name); open = false },
-                                     leadingIcon = { val icon = remember(c) { m.icon(c) }
+                                     leadingIcon = { val icon = visibleCategoryIcon(m, c)
                                                      if (icon != null) Image(icon, null, Modifier.size(24.dp)) })
                 }
             }
@@ -890,15 +1050,21 @@ fun CategoryChoice(m: Model, chosen: String?, choose: (String) -> Unit) {
 
 @Composable
 fun CleaningTab(m: Model) {
-    m.tick
     val store = m.store
-    val options = store.cleanOptions()
+    val options = remember(m.tick) { store.cleanOptions() }
+    val groups = remember { Cleaner.parts.groupBy(::siteGroup) }
+    var expandedGroups by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val listState = rememberLazyListState()
+    fun toggle(group: String) {
+        expandedGroups = ArrayList(expandedGroups).apply { if (!remove(group)) add(group) }
+    }
     var tryLink by rememberSaveable {
         mutableStateOf("https://www.google.com/url?q=https://www.youtube.com/watch%3Fv%3DdQw4w9WgXcQ%26si%3DxYz123&sa=D&utm_source=chat")
     }
-    val tried = Cleaner.apply(tryLink.trim(), options)
+    val tried = remember(tryLink, options) { Cleaner.apply(tryLink.trim(), options) }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().fadeMoreBelow(listState),
+               contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { PageTitle("Link cleaning") }
         item {
             SectionCard("Opened links", info = listOf(
@@ -928,7 +1094,7 @@ fun CleaningTab(m: Model) {
                      style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        item { WhatGetsRemovedCard(m, options) }
+        trackingGroups(m, options, groups, expandedGroups, ::toggle)
     }
 }
 
@@ -1030,27 +1196,41 @@ fun openAccessibility(ctx: Context) {
     catch (_: Exception) { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
-// The tracking parts, grouped by the site they are for, and the redirects - each group folded away.
-@Composable
-fun WhatGetsRemovedCard(m: Model, options: Cleaner.Options) {
+private fun LazyListScope.trackingGroups(
+    m: Model,
+    options: Cleaner.Options,
+    groups: Map<String, List<Cleaner.Part>>,
+    expanded: List<String>,
+    toggle: (String) -> Unit,
+) {
     val store = m.store
-    val groups = remember { Cleaner.parts.groupBy { siteGroup(it) } }
-    SectionCard("What gets removed", "${Cleaner.parts.size} tracking parts · ${Cleaner.redirects.size} redirects · untick one to keep it") {
-        groups.forEach { (name, parts) ->
-            Group(name, "${parts.count { options.isOn(it) }} of ${parts.size}") {
-                parts.forEach { p ->
-                    TickRow(p.name, p.what, options.isOn(p)) { on ->
-                        store.partsOff = if (on) store.partsOff - p.id else store.partsOff + p.id; m.changed()
-                    }
-                }
+    item("tracking-heading") {
+        PageTitle("What gets removed", "${Cleaner.parts.size} tracking parts and ${Cleaner.redirects.size} redirects")
+    }
+    fun groupName(title: String) = "tracking-group:$title"
+    groups.forEach { (name, parts) ->
+        val open = groupName(name) in expanded
+        item(groupName(name)) {
+            TrackingGroup(name, "${parts.count { options.isOn(it) }} of ${parts.size}", open) { toggle(groupName(name)) }
+        }
+        if (open) itemsIndexed(parts, key = { index, part -> "tracking:$name:$index:${part.id}" }) { _, part ->
+            TickRow(part.name, part.what, options.isOn(part)) { on ->
+                store.partsOff = if (on) store.partsOff - part.id else store.partsOff + part.id
+                m.changed()
             }
         }
-        Group("Redirects skipped", "${Cleaner.redirects.count { options.isOn(it) }} of ${Cleaner.redirects.size}") {
-            Cleaner.redirects.forEach { r ->
-                TickRow(r.host.replace(".*", "") + r.path.trimEnd('/'), r.what, options.isOn(r)) { on ->
-                    store.redirectsOff = if (on) store.redirectsOff - r.id else store.redirectsOff + r.id; m.changed()
-                }
-            }
+    }
+    val redirects = "tracking-redirects"
+    val open = redirects in expanded
+    item(redirects) {
+        TrackingGroup("Redirects skipped", "${Cleaner.redirects.count { options.isOn(it) }} of ${Cleaner.redirects.size}", open) {
+            toggle(redirects)
+        }
+    }
+    if (open) itemsIndexed(Cleaner.redirects, key = { index, redirect -> "redirect:$index:${redirect.id}" }) { _, redirect ->
+        TickRow(redirect.host.replace(".*", "") + redirect.path.trimEnd('/'), redirect.what, options.isOn(redirect)) { on ->
+            store.redirectsOff = if (on) store.redirectsOff - redirect.id else store.redirectsOff + redirect.id
+            m.changed()
         }
     }
 }
@@ -1081,18 +1261,16 @@ private fun siteGroup(p: Cleaner.Part): String {
     }
 }
 
-// A folded group: its name and how many are on; a tap opens it.
 @Composable
-fun Group(name: String, count: String, content: @Composable () -> Unit) {
-    var open by rememberSaveable(name) { mutableStateOf(false) }
-    Column {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun TrackingGroup(name: String, count: String, open: Boolean, toggle: () -> Unit) {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = toggle, role = Role.Button).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(count, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Icon(if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, if (open) "Close" else "Open")
         }
-        if (open) content()
-        HorizontalDivider()
     }
 }
 
@@ -1112,12 +1290,24 @@ fun TickRow(title: String, text: String, on: Boolean, change: (Boolean) -> Unit)
 @Composable
 fun ActivityTab(m: Model) {
     var selected by rememberSaveable { mutableStateOf(0) }
+    val pages = rememberSaveableStateHolder()
     Column {
-        TabRow(selectedTabIndex = selected, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        TabRow(
+            selectedTabIndex = selected,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            indicator = { positions ->
+                val tab = positions[selected]
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+                    Box(Modifier.offset(x = tab.left).width(tab.width).height(2.dp).background(MaterialTheme.colorScheme.primary))
+                }
+            },
+        ) {
             Tab(selected = selected == 0, onClick = { selected = 0 }, text = { Text("Link log") })
             Tab(selected = selected == 1, onClick = { selected = 1 }, text = { Text("Statistics") })
         }
-        if (selected == 0) LogTab(m) else StatisticsTab(m)
+        pages.SaveableStateProvider(selected) {
+            if (selected == 0) LogTab(m) else StatisticsTab(m)
+        }
     }
 }
 
@@ -1172,7 +1362,7 @@ private fun StatisticsTab(m: Model) {
                         else -> m.appLabel(name)
                     }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (breakdown == 2 && name.isNotEmpty()) SmallIcon(remember(name) { m.appIcon(name) })
+                        if (breakdown == 2 && name.isNotEmpty()) SmallIcon(visibleAppIcon(m, name))
                         Text(label, Modifier.weight(1f).padding(end = 8.dp), overflow = TextOverflow.Ellipsis, maxLines = 1)
                         Text(java.text.NumberFormat.getIntegerInstance().format(count))
                     }
@@ -1273,7 +1463,7 @@ fun LogRow(m: Model, e: LogEntry, cats: List<Category>, expanded: Boolean, toggl
     val site = remember(e.opened) { Cleaner.hostOf(e.opened)?.removePrefix("www.") ?: e.opened }
     val rest = remember(e.opened) { e.opened.substringAfter("://").substringAfter('/', "").let { if (it.isEmpty()) "" else "/$it" } }
     val from = if (e.from.isEmpty()) "an unknown app" else m.appLabel(e.from)
-    val icon = remember(e.from) { if (e.from.isEmpty()) null else m.appIcon(e.from) }
+    val icon = visibleAppIcon(m, e.from)
     Card(Modifier.fillMaxWidth().clickable(onClick = toggle),
          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1291,8 +1481,11 @@ fun LogRow(m: Model, e: LogEntry, cats: List<Category>, expanded: Boolean, toggl
                 Text(e.time.drop(11), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                val browser = remember(e.openedIn, cats) { cats.firstOrNull { it.name == e.openedIn }?.let { m.icon(it) } }
-                if (!copied && browser != null) Image(browser, null, Modifier.size(20.dp))
+                val category = if (copied) null else remember(e.openedIn, cats) { cats.firstOrNull { it.name == e.openedIn } }
+                if (category != null) {
+                    val browser = visibleCategoryIcon(m, category)
+                    if (browser != null) Image(browser, null, Modifier.size(20.dp)) else Spacer(Modifier.size(20.dp))
+                }
                 Tag(if (copied) "Copied" else "→ ${e.openedIn}", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
                 if (e.changes.isNotEmpty()) Tag("Cleaned", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
                 Text("from $from", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,

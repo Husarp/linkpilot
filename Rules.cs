@@ -843,7 +843,7 @@ class RulesPage : UserControl
             item.SubItems.Add(x.Last.Date == DateTime.Today ? x.Last.ToString("HH:mm") : x.Last.ToString("d MMM"));
             item.SubItems[2].Tag = x.Last;
             item.SubItems.Add(x.Rule == null ? "" : "→ " + x.Rule.Category);
-            if (x.Rule != null) item.ForeColor = SystemColors.GrayText;   // already has one - the others are the ones to set up
+            if (x.Rule != null) item.ForeColor = Ui.Muted;   // already has one - the others are the ones to set up
             list.Items.Add(item);
         }
         list.SelectedIndexChanged += delegate { if (list.SelectedItems.Count > 0) box.Text = list.SelectedItems[0].Text; };
@@ -958,7 +958,7 @@ class RulesPage : UserControl
             "At least 3 letters or digits. Big or small letters do not matter.",
             "Would match: the links in the link log it catches, by site - check it does not catch too much.",
             "Down: sites you opened and well-known ones - pick one with Enter.") { Left = 214, Top = 14 });
-        var example = new Label { Left = 14, Top = 68, Width = 390, Height = 32, ForeColor = SystemColors.GrayText,
+        var example = new Label { Left = 14, Top = 68, Width = 390, Height = 32, ForeColor = Ui.Muted,
                                   Text = "invoice: shop.com/invoice/12 and ?q=my+invoice - not invoices, nor ?invoice=1." };
         var count = new Label { Left = 14, Top = 100, Width = 390, Height = 18 };
         var sites = new ListView { View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.Nonclickable };
@@ -1251,7 +1251,7 @@ class AppPicker : Form
             apps.Items.Add(item);
         }
         if (looking && (q.Length > 0 || g == RunningGroup || g == OnPcGroup))
-            apps.Items.Add(new ListViewItem("Looking for the programs on this PC…") { ForeColor = SystemColors.GrayText });
+            apps.Items.Add(new ListViewItem("Looking for the programs on this PC…") { ForeColor = Ui.Muted });
         apps.EndUpdate();
         filling = false;
     }

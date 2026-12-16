@@ -103,7 +103,7 @@ Windows program.
    the default browser (Android's own question — no app can do this without you).
 
 - **Update:** the app checks GitHub by itself when it opens or you come back to it (at most every 5
-  minutes; switch it off, or tap **CHECK NOW**, in Home › Updates). When there is a newer version, tap
+  minutes; switch it off, or tap **CHECK NOW**, in App › Updates). When there is a newer version, tap
   **UPDATE**: it downloads inside the app, Android asks once to let LinkPilot install apps, then asks
   you to confirm. Your settings are kept. More under [Updates](android/README.md#updates).
 - **Uninstall:** as any app — long-press LinkPilot › App info › Uninstall. Android then asks which
@@ -112,6 +112,10 @@ Windows program.
 What it does, and what differs from Windows: [LinkPilot for Android](android/README.md).
 
 ## What it does
+
+- **Profiles** puts the active browser, Pause LinkPilot, and saved categories in one place. Use the
+  sidebar to jump to rules, cleaning, or activity. **Settings → Appearance** offers System, Light, and Dark.
+- **App** puts the current version, update checks, and help in one tab.
 
 - **Categories** — Work, Home, School… each pointing at a browser and profile; one click switches.
 - **The dock** — lives next to the clock, with an icon per category if you like, and a short note
@@ -141,7 +145,7 @@ What it does, and what differs from Windows: [LinkPilot for Android](android/REA
 **It works offline.** LinkPilot never sends your links, categories, rules or the link log
 anywhere, and has no account, ads, tracking or analytics. The one time it connects to the internet
 is to ask GitHub whether a newer version exists — when it starts and when you open its window, at
-most every 5 minutes (switch that off in the setup or on the *About & updates* tab), or when you press
+most every 5 minutes (switch that off in the setup or on the *App* tab), or when you press
 *Check now* — and, when you press *Update*, to download the new version's installer. GitHub then sees
 only what any visit to a website shows, such as your internet address. Nothing about your links is sent.
 
@@ -189,7 +193,7 @@ Nothing was downloaded to build it. `BrowserSwitch.exe` is compiled from the `.c
 
 LinkPilot lives in the **notification area** next to the clock — "the dock" — and starts there
 when you sign in. While its window is open it also has a taskbar button (untick *Show a taskbar
-button* on *About & updates* to keep it in the dock only). Closing the window does not stop it — the
+button* on *Settings* to keep it in the dock only). Closing the window does not stop it — the
 first time, a note says so and where to find it.
 
 - **Click its icon** (blue square, two arrows) — the window opens, at once: the dock builds it
@@ -335,7 +339,7 @@ links to Home. In the window, the **Rules** tab.
 
 ## Ask every time
 
-A category can open no browser of its own and **ask** instead. On the Categories tab, select the
+A category can open no browser of its own and **ask** instead. On the Profiles page, select the
 category, pick **Ask every time** at the bottom of the browsers on the right, and press *Use this*
 (the short guide can make one for you, called *Ask*). Handy while many links come that no rule covers
 yet.
@@ -413,13 +417,13 @@ destination browser, the reason it was selected, and the URL it would receive.
 LinkPilot asks GitHub whether a newer version exists by itself — on to begin with: 30 seconds after
 it starts, every 6 hours while it runs, and whenever its window opens or comes to the front — at most
 every 5 minutes. A check that fails says nothing (it is almost always "no internet"). Untick **Check
-for updates automatically** on the *About & updates* tab (or among the setup screen's choices) to stop
+for updates automatically** on the *App* tab (or among the setup screen's choices) to stop
 that; **Check now** there always asks, gives up after 10 seconds, and says in words what went wrong
 if it cannot. **GitHub** there opens the releases page.
 
 When there is a newer version, a strip at the top of the window says so, with **Update** and **✕**
 (✕ hides it until LinkPilot next starts). The dock mentions it once too, and its menu has *Update to
-X…*. **Update** (or **Get update** on *About & updates*) downloads `LinkPilotSetup-<version>.exe` from
+X…*. **Update** (or **Get update** on *App*) downloads `LinkPilotSetup-<version>.exe` from
 GitHub, with the progress shown, runs it and closes LinkPilot: the installer shows only its progress,
 puts the new version in place, keeps your settings, starts LinkPilot again and closes by itself; a
 short note then says *LinkPilot updated*. If the install fails, the installer puts the previous
@@ -452,7 +456,7 @@ browser, the window opens on the **setup screen** instead (see [Setting it up](#
     Vivaldi profiles from each browser's own `Local State` file, so the names shown are the names
     you gave them. Each profile shows its own picture where the browser keeps one, and which of
     your categories use it (`Work (Profile 2)  ←  Work`).
-  - **Rules**, **Shortcuts**, **Link cleaning**, **Link log**, **About & updates** — see their
+  - **Rules**, **Shortcuts**, **Link cleaning**, **Link log**, **Settings**, **App** — see their
     sections above.
 - **Bottom** — *Switch to:* one button per category, with its icon, the live one filled blue: click
   one and links go there from that moment on.
@@ -571,7 +575,7 @@ press the blue button on every screen and the setup is good. *Next* saves what t
    categories or more.
 5. **Where things live** — one line per tab, and *Finish*.
 
-**To take it again:** *About & updates* tab → **Take the short guide again**. **Show the setup screen
+**To take it again:** *App* tab → **Take the short guide again**. **Show the setup screen
 again**, just under it, brings back the three steps above.
 
 By hand, in Settings → Apps → Default apps there are two ways:

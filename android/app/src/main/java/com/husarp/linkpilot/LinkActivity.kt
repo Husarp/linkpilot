@@ -103,7 +103,7 @@ open class LinkActivity : Activity() {
     private fun ask(store: Store, from: String, asked: String, cleaned: Cleaner.Result) {
         val browsers = Browsers.all(this)
         if (browsers.isEmpty()) { finish(); return }
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(this, store.browserDialogTheme(resources.configuration))
             .setTitle("Open in browser")
             .setItems(browsers.map { it.label }.toTypedArray()) { _, i ->
                 if (open(browsers[i].pkg, cleaned.url)) {

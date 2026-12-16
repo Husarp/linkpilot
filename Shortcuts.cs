@@ -238,7 +238,7 @@ class ShortcutsPage : UserControl
         row++;
         if (Config.Categories.Count == 0)
         {
-            var first = new Label { Text = "Make a category first - each one gets its own key.", AutoSize = true, ForeColor = SystemColors.GrayText,
+            var first = new Label { Text = "Make a category first - each one gets its own key.", AutoSize = true, ForeColor = Ui.Muted,
                                     Margin = new Padding(3, 0, 3, 10) };
             table.Controls.Add(first, 0, row);
             table.SetColumnSpan(first, 6);
@@ -292,7 +292,7 @@ class ShortcutsPage : UserControl
                                     Margin = new Padding(3, 5, 14, 6) };
         active.CheckedChanged += delegate { setOn(active.Checked); save(); UpdateLines(); };
         hints.SetToolTip(active, "Ticked: this shortcut is in use. Unticked: its keys are kept, but pressing them does nothing.");
-        line.Box = new KeyBox { Width = 190, ReadOnly = true, Anchor = AnchorStyles.Left, BackColor = SystemColors.Window,
+        line.Box = new KeyBox { Width = 190, ReadOnly = true, Anchor = AnchorStyles.Left, BackColor = Ui.Surface,
                                 Cursor = Cursors.Hand, ContextMenuStrip = specialKeys, Tag = line };
         hints.SetToolTip(line.Box, "Press a key, or right-click to pick a special key.");
         var clear = Ui.Button("Clear", delegate { line.Set(""); save(); UpdateLines(); });
@@ -394,14 +394,14 @@ class ShortcutsPage : UserControl
         {
             string s = line.Get(), def = line.Default();
             line.Box.Text = s.Length > 0 ? s : "(none)";
-            line.Box.ForeColor = line.IsOn() ? SystemColors.WindowText : SystemColors.GrayText;
+            line.Box.ForeColor = line.IsOn() ? Ui.Ink : Ui.Muted;
             line.Reset.Visible = !string.Equals(s, def, StringComparison.OrdinalIgnoreCase);
             hints.SetToolTip(line.Reset, "Back to the suggested one: " + (def.Length > 0 ? def : "none"));
             if (s.Length == 0) { line.Status.Text = ""; continue; }
             if (!line.IsOn())
             {
                 line.Status.Text = "off - kept, but not in use";
-                line.Status.ForeColor = SystemColors.GrayText;
+                line.Status.ForeColor = Ui.Muted;
                 continue;
             }
             string typed = Shortcut.TypesCharacter(s);
@@ -413,7 +413,7 @@ class ShortcutsPage : UserControl
                 isFree != null && !isFree(s) ? "unavailable in Windows" : null;
             line.Status.Text = problem != null ? "⚠ " + problem : Config.ShortcutsOn ? "✓ ready" : "ready - tick Turn on";
             hints.SetToolTip(line.Status, problem == "unavailable in Windows" ? TakenHint : "");
-            line.Status.ForeColor = problem != null ? Ui.Warn : Config.ShortcutsOn ? Ui.Ok : SystemColors.GrayText;
+            line.Status.ForeColor = problem != null ? Ui.Warn : Config.ShortcutsOn ? Ui.Ok : Ui.Muted;
         }
         table.ResumeLayout();
     }

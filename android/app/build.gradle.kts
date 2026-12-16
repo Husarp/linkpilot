@@ -14,8 +14,8 @@ android {
         applicationId = "com.husarp.linkpilot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.11.0"
+        versionCode = 19
+        versionName = "0.12.0"
     }
 
     // The release key lives outside the project (never published): its file and passwords are in

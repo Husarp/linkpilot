@@ -3,7 +3,6 @@ package com.husarp.linkpilot
 import android.accessibilityservice.AccessibilityService
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -83,9 +82,11 @@ class CopyWatchService : AccessibilityService() {
     // it is in the background if its notifications are not allowed - and this always runs in the
     // background. It takes no touch and no focus, and goes after 2.5 seconds.
     private fun say(message: String?) {
-        if (message == null || Store(this).quietCleaning) return
+        if (message == null) return
+        val store = Store(this)
+        if (store.quietCleaning) return
         val dp = resources.displayMetrics.density
-        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val dark = store.usesDark(resources.configuration)
         val bubble = TextView(this).apply {
             text = message
             setTextColor(if (dark) 0xFFE6E8EA.toInt() else 0xFF1A1D21.toInt())

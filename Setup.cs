@@ -32,7 +32,7 @@ partial class SwitchForm
     readonly List<Control> mainScreen = new List<Control>();   // hidden while the setup screen shows
 
     const int SetupWidth = 640;
-    static readonly Color Done = Ui.Ok;
+    static Color Done { get { return Ui.Ok; } }
 
     // the example under Clean links on step 2 - the same link the Link cleaning tab tries
     static readonly Font ExampleFont = new Font("Segoe UI", 8.25F), ExampleBold = new Font("Segoe UI", 9F, FontStyle.Bold);
@@ -64,7 +64,7 @@ partial class SwitchForm
         if (step >= 5) BuildGuidePage(step);   // only now: it follows what the screen before it made
         for (int i = 0; i < setupPages.Count; i++) setupPages[i].Visible = i + 1 == step;
         setup.AutoScrollPosition = new Point(0, 0);
-        setupStatus.ForeColor = SystemColors.GrayText;
+        setupStatus.ForeColor = Ui.Muted;
         setupStatus.Text = "";
         if (step == 3)
         {
@@ -130,7 +130,7 @@ partial class SwitchForm
 
     void BuildSetup()
     {
-        setup = new Panel { Dock = DockStyle.Fill, BackColor = SystemColors.Window, AutoScroll = true, Visible = false };
+        setup = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Surface, AutoScroll = true, Visible = false };
         setupHow = Column();
         setupChoices = Column();
         setupDefault = Column();
@@ -219,12 +219,12 @@ partial class SwitchForm
         {
             if (IsDefaultBrowser) { SetupStep(4); return; }
             OpenDefaultAppsSettings();
-            setupStatus.ForeColor = SystemColors.GrayText;
+            setupStatus.ForeColor = Ui.Muted;
             setupStatus.Text = "Settings is opening - it can take a few seconds until Set default appears at the top. " +
                                "Waiting for you to press it…";
         };
         setupDefault.Controls.Add(NavRow(setupGo, Link("←  Back", () => SetupStep(2)), Link("Skip for now", LeaveSetup)));
-        setupStatus = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(2, 10, 0, 12) };
+        setupStatus = new Label { AutoSize = true, ForeColor = Ui.Muted, Margin = new Padding(2, 10, 0, 12) };
         setupDefault.Controls.Add(setupStatus);
 
         // ---- you're all set ----
@@ -282,7 +282,7 @@ partial class SwitchForm
                                           Margin = new Padding(0, 2, 12, 0) });
         var words = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0) };
         words.Controls.Add(new Label { Text = title, AutoSize = true, Font = new Font("Segoe UI", 16F, FontStyle.Bold), Margin = new Padding(0) });
-        words.Controls.Add(new Label { Text = under, AutoSize = true, ForeColor = SystemColors.GrayText, Font = new Font("Segoe UI", 10F),
+        words.Controls.Add(new Label { Text = under, AutoSize = true, ForeColor = Ui.Muted, Font = new Font("Segoe UI", 10F),
                                        Margin = new Padding(2, 0, 0, 0) });
         row.Controls.Add(words);
         return row;
@@ -343,10 +343,10 @@ partial class SwitchForm
                                          Margin = new Padding(20, 0, 0, 12), Width = SetupWidth - 20 };
         box.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 52));
         box.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SetupWidth - 20 - 52 - 20));
-        box.Controls.Add(new Label { Text = "Before", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 0, 0, 4) });
+        box.Controls.Add(new Label { Text = "Before", AutoSize = true, ForeColor = Ui.Muted, Margin = new Padding(0, 0, 0, 4) });
         box.Controls.Add(new Label { Text = ExampleLink, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Dock = DockStyle.Fill,
-                                     Height = 16, Font = ExampleFont, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 1, 0, 4) });
-        box.Controls.Add(new Label { Text = "After", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 0, 0, 4) });
+                                     Height = 16, Font = ExampleFont, ForeColor = Ui.Muted, Margin = new Padding(0, 1, 0, 4) });
+        box.Controls.Add(new Label { Text = "After", AutoSize = true, ForeColor = Ui.Muted, Margin = new Padding(0, 0, 0, 4) });
         exampleAfter = new Label { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Dock = DockStyle.Fill, Height = 18, Margin = new Padding(0, 0, 0, 4) };
         box.Controls.Add(exampleAfter);
         return box;
@@ -359,7 +359,7 @@ partial class SwitchForm
             // the link itself would not fit beside it - it is the one above
             exampleAfter.Text = "The same link, left as it is";
             exampleAfter.ResetFont();
-            exampleAfter.ForeColor = SystemColors.WindowText;
+            exampleAfter.ForeColor = Ui.Ink;
             return;
         }
         // as it will be with cleaning on - whatever the settings are until Next

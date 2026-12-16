@@ -667,8 +667,8 @@ class CleaningPage : UserControl
     readonly ListView redirects = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, Dock = DockStyle.Fill,
                                                  HeaderStyle = ColumnHeaderStyle.Nonclickable };
     readonly TextBox tryBox = new TextBox { Dock = DockStyle.Fill };
-    readonly TextBox tryResult = new TextBox { Dock = DockStyle.Fill, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = SystemColors.Control };
-    readonly Label tryChanges = new Label { Dock = DockStyle.Fill, ForeColor = SystemColors.GrayText };
+    readonly TextBox tryResult = new TextBox { Dock = DockStyle.Fill, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Ui.Soft };
+    readonly Label tryChanges = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Muted };
     bool filling;
 
     public CleaningPage(Action save)
@@ -727,7 +727,7 @@ class CleaningPage : UserControl
         remove.Margin = new Padding(24, 3, 3, 3);   // set apart
         partButtons.Controls.Add(add);
         partButtons.Controls.Add(remove);
-        partButtons.Controls.Add(new Label { Text = "(only parts you added)", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 8, 0, 0) });
+        partButtons.Controls.Add(new Label { Text = "(only parts you added)", AutoSize = true, ForeColor = Ui.Muted, Margin = new Padding(3, 8, 0, 0) });
         var left = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 6, 0) };
         left.Controls.Add(parts);
         left.Controls.Add(Ui.Section("Tracking parts removed"));
@@ -885,7 +885,7 @@ class CleaningPage : UserControl
         {
             var name = new TextBox { Left = 150, Top = 16, Width = 260 };
             var sites = new TextBox { Left = 150, Top = 50, Width = 260 };
-            var hint = new Label { Left = 14, Top = 84, Width = 400, Height = 50, ForeColor = SystemColors.GrayText,
+            var hint = new Label { Left = 14, Top = 84, Width = 400, Height = 50, ForeColor = Ui.Muted,
                 Text = "The name is what comes before = in the link, e.g. ref in ...?ref=newsletter. End it with * for every " +
                        "name that starts the same (utm_*). Leave the sites empty for every site." };
             var ok = new Button { Text = "Add", DialogResult = DialogResult.OK, Left = 244, Top = 144, Width = 80 };

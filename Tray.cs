@@ -75,6 +75,8 @@ class Tray : ApplicationContext
         if (Config.Suggested) { Config.Suggested = false; Config.Save(); }
 
         menu.Opening += (s, e) => { FillMenu(); e.Cancel = false; };
+        Ui.StyleMenu(menu);
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemAppearanceChanged;
         using (var picture = typeof(Tray).Assembly.GetManifestResourceStream("LinkPilot.Tray.ico"))
             mainIcon = picture == null ? Icon.ExtractAssociatedIcon(Application.ExecutablePath)
                                        : new Icon(picture, SystemInformation.SmallIconSize);
@@ -139,7 +141,44 @@ class Tray : ApplicationContext
         window.PauseShortcuts = PauseKeys;
         window.ShortcutFree = keys.IsFree;
         window.ClosedByYou = SayWhereItIs;               // closing only hides it
-        window.CameBack = Updater.AutoCheck;             // shown or brought to the front: is there a newer version?
+        window.CameBack = delegate { RequestAppearanceRefresh(); Updater.AutoCheck(); };
+        window.AppearanceChanged = RequestAppearanceRefresh;
+    }
+
+    void SystemAppearanceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        RequestAppearanceRefresh();
+    }
+
+    void RequestAppearanceRefresh()
+    {
+        if (exiting || !ui.IsHandleCreated) return;
+        try { ui.BeginInvoke((MethodInvoker)ApplyAppearance); }
+        catch (InvalidOperationException) { }
+    }
+
+    void ApplyAppearance()
+    {
+        if (exiting) return;
+        bool dark = Ui.UsesDark(Config.Appearance);
+        if (Ui.Dark == dark) return;
+        Ui.Dark = dark;
+        Ui.StyleMenu(menu);
+        if (window == null || window.IsDisposed) return;
+
+        var old = window;
+        var bounds = old.WindowState == FormWindowState.Normal ? old.Bounds : old.RestoreBounds;
+        var state = old.WindowState;
+        bool visible = old.Visible;
+        string page = old.CurrentPageName;
+        old.Quit();
+        if (!visible) { window = null; return; }
+        MakeWindow();
+        window.StartPosition = FormStartPosition.Manual;
+        window.Bounds = bounds;
+        window.ShowTabNamed(page);
+        window.WindowState = state;
+        window.Show();
     }
 
     void OpenWindow()
@@ -343,6 +382,7 @@ class Tray : ApplicationContext
         try { text = File.ReadAllText(Config.File_); } catch { return; }   // mid-write: another event follows
         if (text == Config.LastText) return;                                 // what this program wrote itself
         if (!Config.Load()) return;
+        RequestAppearanceRefresh();
         if (window != null && !window.IsDisposed) window.Reload();
         Refresh();
     }
@@ -504,6 +544,7 @@ class Tray : ApplicationContext
     {
         if (exiting) return;
         exiting = true;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemAppearanceChanged;
         updateClock.Stop();
         nextRetry.Dispose();
         watcher.EnableRaisingEvents = false;
@@ -751,7 +792,7 @@ class Note : Form
         var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(bmp))
         using (var path = new GraphicsPath())
-        using (var fill = new SolidBrush(SystemColors.Window))
+        using (var fill = new SolidBrush(SystemInformation.HighContrast ? SystemColors.Window : Ui.Raised))
         using (var ink = new SolidBrush(SystemInformation.HighContrast ? SystemColors.WindowText : Ui.Ink))
         using (var grey = new SolidBrush(SystemInformation.HighContrast ? SystemColors.WindowText : Ui.Muted))
         using (var edge = new Pen(SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(133, 139, 146)))

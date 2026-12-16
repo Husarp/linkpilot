@@ -6,24 +6,68 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 static class Ui
 {
-    // TrivioFlow design system 0.3.0. Translucent tokens are composited on white for WinForms.
-    public static readonly Color Accent = Color.FromArgb(3, 105, 161);
-    public static readonly Color AccentDark = Color.FromArgb(7, 89, 133);
-    public static readonly Color Ink = Color.FromArgb(26, 29, 33);
-    public static readonly Color Bar = Color.FromArgb(250, 250, 250);
-    public static readonly Color Picked = Color.FromArgb(220, 234, 242);
-    public static readonly Color Soft = Color.FromArgb(244, 244, 245);
-    public static readonly Color HelpBack = Color.FromArgb(232, 241, 247);
-    public static readonly Color Ok = Color.FromArgb(39, 106, 55), OkBack = Color.FromArgb(227, 243, 230);
-    public static readonly Color Warn = Color.FromArgb(125, 82, 0), WarnBack = Color.FromArgb(252, 241, 214);
-    public static readonly Color Line = Color.FromArgb(236, 237, 237);
-    public static readonly Color LineStrong = Color.FromArgb(222, 223, 224);
-    public static readonly Color Muted = Color.FromArgb(78, 85, 96);
+    // TrivioFlow design system 0.3.0. In WinForms, translucent tokens use their composited colours.
+    public static bool Dark { get; set; }
+    public static Color Surface { get { return Tone(0xFFFFFF, 0x141517); } }
+    public static Color Raised { get { return Tone(0xFFFFFF, 0x1F2023); } }
+    public static Color Accent { get { return Tone(0x0369A1, 0x38BDF8); } }
+    public static Color AccentDark { get { return Tone(0x075985, 0x7DD3FC); } }
+    public static Color AccentInk { get { return Tone(0xFFFFFF, 0x082F49); } }
+    public static Color Ink { get { return Tone(0x1A1D21, 0xE6E8EA); } }
+    public static Color Bar { get { return Tone(0xFAFAFA, 0x101113); } }
+    public static Color Picked { get { return Tone(0xDCEAF2, 0x1D3340); } }
+    public static Color Soft { get { return Tone(0xF4F4F5, 0x1B1C1F); } }
+    public static Color HelpBack { get { return Tone(0xE8F1F7, 0x18272D); } }
+    public static Color Ok { get { return Tone(0x276A37, 0x8DD39C); } }
+    public static Color OkBack { get { return Tone(0xE3F3E6, 0x19301F); } }
+    public static Color Warn { get { return Tone(0x7D5200, 0xEBC56B); } }
+    public static Color WarnBack { get { return Tone(0xFCF1D6, 0x33290F); } }
+    public static Color Line { get { return Tone(0xECEDED, 0x28292B); } }
+    public static Color LineStrong { get { return Tone(0xDEDFE0, 0x36373A); } }
+    public static Color Muted { get { return Tone(0x4E5560, 0xADB3BA); } }
+
+    static Color Tone(int light, int dark) { return Color.FromArgb((Dark ? dark : light) | unchecked((int)0xFF000000)); }
+
+    public static bool UsesDark(string appearance)
+    {
+        if (SystemInformation.HighContrast) return false;
+        if (appearance == "dark") return true;
+        if (appearance == "light") return false;
+        try
+        {
+            return Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                                            "AppsUseLightTheme", 1), 0);
+        }
+        catch (System.Security.SecurityException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    static void ThemeWindow(Form form)
+    {
+        form.BackColor = Surface;
+        form.ForeColor = Ink;
+        if (!Dark) return;
+        form.HandleCreated -= ThemeTitleBar;
+        form.HandleCreated += ThemeTitleBar;
+        if (form.IsHandleCreated) ThemeTitleBar(form, EventArgs.Empty);
+    }
+
+    static void ThemeTitleBar(object sender, EventArgs e)
+    {
+        var form = (Form)sender;
+        int enabled = 1;
+        if (DwmSetWindowAttribute(form.Handle, 20, ref enabled, sizeof(int)) != 0)
+            DwmSetWindowAttribute(form.Handle, 19, ref enabled, sizeof(int));
+    }
 
     // The sizes: the space inside every tab, between groups, and the height of buttons.
     public const int Edge = 12, Gap = 8, ButtonHeight = 28, BigButtonHeight = 34;
@@ -36,6 +80,7 @@ static class Ui
     {
         var b = new System.Windows.Forms.Button { Text = text, AutoSize = true, Size = new Size(80, ButtonHeight), MinimumSize = new Size(80, ButtonHeight),
                              Padding = new Padding(8, 0, 8, 0) };
+        StyleButton(b);
         if (click != null) b.Click += click;
         return b;
     }
@@ -46,15 +91,15 @@ static class Ui
         var b = new System.Windows.Forms.Button { Text = text, AutoSize = true, Height = small ? ButtonHeight : BigButtonHeight,
                              MinimumSize = new Size(small ? 80 : 0, small ? ButtonHeight : BigButtonHeight),
                              Padding = small ? new Padding(10, 0, 10, 0) : new Padding(14, 0, 14, 0),
-                             Font = new Font("Segoe UI", small ? 9F : 9.75F, FontStyle.Bold), BackColor = Accent, ForeColor = Color.White,
+                             Font = new Font("Segoe UI", small ? 9F : 9.75F, FontStyle.Bold), BackColor = Accent, ForeColor = AccentInk,
                              FlatStyle = FlatStyle.Flat };
         b.FlatAppearance.BorderSize = 0;
         b.FlatAppearance.MouseOverBackColor = AccentDark;
         // turned off, it is grey - a flat button keeps its blue otherwise, and looks as if it would work
         b.EnabledChanged += delegate
         {
-            b.BackColor = b.Enabled ? Accent : SystemColors.Control;
-            b.ForeColor = b.Enabled ? Color.White : SystemColors.GrayText;
+            b.BackColor = b.Enabled ? Accent : Soft;
+            b.ForeColor = b.Enabled ? AccentInk : Muted;
         };
         return b;
     }
@@ -67,7 +112,7 @@ static class Ui
         var top = Heading(title, help, 11F);
         top.Location = new Point(0, 0);
         p.Controls.Add(top);
-        p.Controls.Add(new Label { Text = line, AutoSize = true, ForeColor = SystemColors.GrayText, UseMnemonic = false, Location = new Point(3, 29) });
+        p.Controls.Add(new Label { Text = line, AutoSize = true, ForeColor = Muted, UseMnemonic = false, Location = new Point(3, 29) });
         p.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = Line });
         return p;
     }
@@ -76,13 +121,13 @@ static class Ui
     // null). Laid over the list, its content kept in the middle.
     public static Panel Empty(string headline, string line, params Control[] ways)
     {
-        var p = new Panel { BackColor = SystemColors.Window };
+        var p = new Panel { BackColor = Surface };
         var column = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true,
-                                           AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = SystemColors.Window };
+                                           AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Surface };
         if (headline != null)
             column.Controls.Add(new Label { Text = headline, AutoSize = true, Font = new Font("Segoe UI", 9.75F, FontStyle.Bold),
                                             Margin = new Padding(3, 0, 3, 4) });
-        var says = line == null ? null : new Label { Text = line, AutoSize = true, MaximumSize = new Size(360, 0), ForeColor = SystemColors.GrayText,
+        var says = line == null ? null : new Label { Text = line, AutoSize = true, MaximumSize = new Size(360, 0), ForeColor = Muted,
                                                      UseMnemonic = false, Margin = new Padding(3, 0, 3, 10) };
         if (says != null) column.Controls.Add(says);
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
@@ -115,7 +160,7 @@ static class Ui
     // a column title in a table - small and grey
     public static Label Caption(string text)
     {
-        return new Label { Text = text, AutoSize = true, Font = new Font("Segoe UI", 8F), ForeColor = SystemColors.GrayText,
+        return new Label { Text = text, AutoSize = true, Font = new Font("Segoe UI", 8F), ForeColor = Muted,
                            Margin = new Padding(3, 2, 3, 2) };
     }
 
@@ -123,9 +168,60 @@ static class Ui
     // any added to it later - tabs are built when opened, the switch row after every change.
     public static void HandCursors(Control c)
     {
+        var form = c as Form;
+        if (form != null) ThemeWindow(form);
         if (c is ButtonBase) c.Cursor = Cursors.Hand;   // buttons, tick boxes, choices
-        c.ControlAdded += (s, e) => HandCursors(e.Control);
+        if (Dark) ThemeControl(c);
+        c.ControlAdded -= StyleAddedControl;
+        c.ControlAdded += StyleAddedControl;
         foreach (Control child in c.Controls) HandCursors(child);
+    }
+
+    static void StyleAddedControl(object sender, ControlEventArgs e) { HandCursors(e.Control); }
+
+    static void ThemeControl(Control c)
+    {
+        if (c is TextBoxBase || c is ComboBox || c is ListView || c is ListBox || c is TreeView)
+        {
+            if (c.BackColor == SystemColors.Window || c.BackColor == SystemColors.Control) c.BackColor = Raised;
+        }
+        if (c.ForeColor == SystemColors.ControlText || c.ForeColor == SystemColors.WindowText) c.ForeColor = Ink;
+        else if (c.ForeColor == SystemColors.GrayText) c.ForeColor = Muted;
+        var link = c as LinkLabel;
+        if (link != null) { link.LinkColor = Accent; link.VisitedLinkColor = Accent; }
+        var button = c as System.Windows.Forms.Button;
+        if (button != null && button.UseVisualStyleBackColor) StyleButton(button);
+    }
+
+    static void StyleButton(System.Windows.Forms.Button button)
+    {
+        if (!Dark) return;
+        button.UseVisualStyleBackColor = false;
+        button.FlatStyle = FlatStyle.Flat;
+        button.BackColor = Raised;
+        button.ForeColor = Ink;
+        button.FlatAppearance.BorderColor = LineStrong;
+        button.FlatAppearance.MouseOverBackColor = Picked;
+    }
+
+    public static void StyleMenu(ContextMenuStrip menu)
+    {
+        menu.ForeColor = Ink;
+        if (Dark) menu.Renderer = new ToolStripProfessionalRenderer(new MenuColors());
+        else menu.RenderMode = ToolStripRenderMode.ManagerRenderMode;
+    }
+
+    sealed class MenuColors : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground { get { return Raised; } }
+        public override Color ImageMarginGradientBegin { get { return Raised; } }
+        public override Color ImageMarginGradientMiddle { get { return Raised; } }
+        public override Color ImageMarginGradientEnd { get { return Raised; } }
+        public override Color MenuItemSelected { get { return Picked; } }
+        public override Color MenuItemBorder { get { return LineStrong; } }
+        public override Color MenuBorder { get { return LineStrong; } }
+        public override Color SeparatorDark { get { return LineStrong; } }
+        public override Color SeparatorLight { get { return Raised; } }
     }
 
     // A heading docked across the top of a panel.
@@ -147,7 +243,7 @@ static class Ui
 class TabHelp : Control
 {
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool HideCaret(IntPtr hwnd);
-    static readonly Color Back = Ui.HelpBack;
+    static Color Back { get { return Ui.HelpBack; } }
     readonly string title;
     readonly string[] lines;
     bool over;
@@ -183,7 +279,7 @@ class TabHelp : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var ring = new RectangleF(1.5F, 1.5F, Width - 4F, Height - 4F);
-        Color ink = over ? Color.White : Ui.Accent;
+        Color ink = over ? Ui.AccentInk : Ui.Accent;
         if (over) using (var fill = new SolidBrush(Ui.Accent)) g.FillEllipse(fill, ring);
         using (var edge = new Pen(Ui.Accent, 1.7F)) g.DrawEllipse(edge, ring);
         float cx = (Width - 1) / 2F;
@@ -242,7 +338,10 @@ class TabHelp : Control
 
     string Rtf()
     {
-        var sb = new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}{\colortbl ;\red0\green83\blue166;\red32\green33\blue36;}");
+        var sb = new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}{\colortbl ;");
+        foreach (Color color in new[] { Ui.Accent, Ui.Ink })
+            sb.Append(@"\red").Append(color.R).Append(@"\green").Append(color.G).Append(@"\blue").Append(color.B).Append(';');
+        sb.Append('}');
         sb.Append(@"\f0\cf2\fs28\b ").Append(Esc(title)).Append(@"\b0\par");
         foreach (string line in lines)
         {

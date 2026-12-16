@@ -128,7 +128,7 @@ partial class SwitchForm
 
     static Label Grey(string text, int below)
     {
-        return new Label { Text = text, AutoSize = true, MaximumSize = new Size(SetupWidth, 0), ForeColor = SystemColors.GrayText,
+        return new Label { Text = text, AutoSize = true, MaximumSize = new Size(SetupWidth, 0), ForeColor = Ui.Muted,
                            UseMnemonic = false, Margin = new Padding(0, 0, 0, below) };
     }
 
@@ -190,7 +190,7 @@ partial class SwitchForm
                                            Image = key != null ? treeIcons.Images[key] : null };
                 var what = new Label { Text = p.Args.Length == 0 ? b.Name : b.Name + " — " + p.Name, AutoEllipsis = true, UseMnemonic = false,
                                        Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(0, 2, 8, 0),
-                                       ForeColor = row.Used ? SystemColors.GrayText : SystemColors.WindowText };
+                                       ForeColor = row.Used ? Ui.Muted : Ui.Ink };
                 var tick = row.Tick;
                 what.Click += delegate { if (tick.Enabled) tick.Checked = !tick.Checked; };
                 list.Controls.Add(row.Tick);
@@ -198,11 +198,11 @@ partial class SwitchForm
                 list.Controls.Add(what);
                 if (row.Used)
                     list.Controls.Add(new Label { Text = "←  " + string.Join(", ", users), AutoSize = false, AutoEllipsis = true, Size = new Size(200, 18),
-                                                  ForeColor = SystemColors.GrayText, UseMnemonic = false, Margin = new Padding(0, 6, 0, 0) });
+                                                  ForeColor = Ui.Muted, UseMnemonic = false, Margin = new Padding(0, 6, 0, 0) });
                 else
                 {
                     var cell = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-                    cell.Controls.Add(new Label { Text = "Name:", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 6, 4, 0) });
+                    cell.Controls.Add(new Label { Text = "Name:", AutoSize = true, ForeColor = Ui.Muted, Margin = new Padding(0, 6, 4, 0) });
                     row.Name = new TextBox { Text = unique, Width = 150, Enabled = on, Margin = new Padding(0, 2, 0, 2) };
                     var box = row.Name;
                     row.Tick.CheckedChanged += delegate { box.Enabled = tick.Checked; };
@@ -214,7 +214,7 @@ partial class SwitchForm
         }
 
         page.Controls.Add(Title("Your categories", Counted(5, ticked)));
-        page.Controls.Add(Text_("One category per browser profile you use. Change them later on the Categories tab."));
+        page.Controls.Add(Text_("One category per browser profile you use. Change them later under Profiles."));
         if (Config.Categories.Count > 0)
         {
             var chips = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(SetupWidth, 0), Margin = new Padding(0, 0, 0, 10) };
@@ -347,7 +347,7 @@ partial class SwitchForm
                                        Margin = new Padding(0, 2, 14, 2) });
         table.Controls.Add(new Label { Text = keys.Length > 0 ? keys : "(none)", AutoSize = true, Margin = new Padding(0, 2, 14, 2) });
         if (keys.Length > 0 && !on)
-            table.Controls.Add(new Label { Text = "off - turn it on on the Shortcuts tab", AutoSize = true, ForeColor = SystemColors.GrayText,
+            table.Controls.Add(new Label { Text = "off - turn it on on the Shortcuts tab", AutoSize = true, ForeColor = Ui.Muted,
                                            Margin = new Padding(0, 2, 0, 2) });
         else
             table.Controls.Add(new Label { Text = keys.Length == 0 ? "" : problem != null ? "⚠ " + problem : "✓ ready", AutoSize = true,
@@ -413,7 +413,7 @@ partial class SwitchForm
     {
         var cats = Config.Categories.Where(c => !c.IsAsk && c.Works()).Take(3).ToList();
         var pictures = cats.Select(c => Small(c, 20)).ToList();
-        var p = new Panel { Size = new Size(270, 58 + cats.Count * 34 + 30), Margin = new Padding(24, 8, 0, 0), BackColor = SystemColors.Window };
+        var p = new Panel { Size = new Size(270, 58 + cats.Count * 34 + 30), Margin = new Padding(24, 8, 0, 0), BackColor = Ui.Surface };
         p.Paint += (s, e) =>
         {
             var g = e.Graphics;
@@ -422,19 +422,19 @@ partial class SwitchForm
             using (var bold = new Font("Segoe UI", 9F, FontStyle.Bold))
             using (var small = new Font("Segoe UI", 8F))
             {
-                TextRenderer.DrawText(g, "github.com", big, new Point(10, 8), SystemColors.WindowText);
-                TextRenderer.DrawText(g, "Open it in:", bold, new Point(10, 34), SystemColors.WindowText);
+                TextRenderer.DrawText(g, "github.com", big, new Point(10, 8), Ui.Ink);
+                TextRenderer.DrawText(g, "Open it in:", bold, new Point(10, 34), Ui.Ink);
                 for (int i = 0; i < cats.Count; i++)
                 {
                     int y = 56 + i * 34;
                     if (i == 0) using (var pick = new SolidBrush(Ui.Picked)) g.FillRectangle(pick, 4, y - 2, p.Width - 8, 32);
-                    TextRenderer.DrawText(g, (i + 1).ToString(), bold, new Point(10, y + 7), SystemColors.GrayText);
+                    TextRenderer.DrawText(g, (i + 1).ToString(), bold, new Point(10, y + 7), Ui.Muted);
                     if (pictures[i] != null) g.DrawImage(pictures[i], 28, y + 4, 20, 20);
-                    TextRenderer.DrawText(g, cats[i].Name, bold, new Rectangle(56, y, p.Width - 64, 16), SystemColors.WindowText, TextFormatFlags.EndEllipsis);
-                    TextRenderer.DrawText(g, cats[i].Shows, small, new Rectangle(56, y + 15, p.Width - 64, 14), SystemColors.GrayText, TextFormatFlags.EndEllipsis);
+                    TextRenderer.DrawText(g, cats[i].Name, bold, new Rectangle(56, y, p.Width - 64, 16), Ui.Ink, TextFormatFlags.EndEllipsis);
+                    TextRenderer.DrawText(g, cats[i].Shows, small, new Rectangle(56, y + 15, p.Width - 64, 14), Ui.Muted, TextFormatFlags.EndEllipsis);
                 }
                 using (var bar = new SolidBrush(Ui.Bar)) g.FillRectangle(bar, 1, p.Height - 27, p.Width - 2, 26);
-                TextRenderer.DrawText(g, "Remember for github.com", small, new Point(10, p.Height - 21), SystemColors.WindowText);
+                TextRenderer.DrawText(g, "Remember for github.com", small, new Point(10, p.Height - 21), Ui.Ink);
             }
         };
         p.Disposed += delegate { foreach (var b in pictures) if (b != null) b.Dispose(); };
@@ -600,12 +600,14 @@ partial class SwitchForm
                                            Margin = new Padding(0, 0, 0, 10), MinimumSize = new Size(SetupWidth, 0) };
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        TourLine(table, "Categories", "Your categories, and which browser and profile each opens.");
+        TourLine(table, "Profiles", "Your categories, and which browser and profile each opens.");
         TourLine(table, "Rules", "Links from an app, to a site, or with a word, sent to their own category.");
         TourLine(table, "Shortcuts", "The keys that switch categories from any program.");
         TourLine(table, "Link cleaning", "What is taken out of links - and a box to try one.");
         TourLine(table, "Link log", "Every link, where it came from and where it went.");
-        TourLine(table, "About & updates", "Updates, and this guide again.");
+        TourLine(table, "Statistics", "How many links LinkPilot opened and cleaned.");
+        TourLine(table, "Settings", "Appearance and how the main window behaves.");
+        TourLine(table, "App", "Updates, app information, and this guide again.");
         table.Controls.Add(new Label { Text = "Next to the clock", AutoSize = true, Font = new Font("Segoe UI", 9.75F, FontStyle.Italic),
                                        Margin = new Padding(0, 0, 8, 8) });
         table.Controls.Add(new Label { Text = "The LinkPilot icon: click to open, right-click for the menu.", AutoSize = true,

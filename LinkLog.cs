@@ -111,10 +111,10 @@ class LogPage : UserControl
     readonly ListView list = new ListView { View = View.Details, FullRowSelect = true, Dock = DockStyle.Fill, MultiSelect = false,
                                             HeaderStyle = ColumnHeaderStyle.Nonclickable, HideSelection = false };
     readonly TextBox details = new TextBox { Dock = DockStyle.Bottom, Height = 78, Multiline = true, ReadOnly = true,
-                                             BorderStyle = BorderStyle.FixedSingle, BackColor = SystemColors.Window, ScrollBars = ScrollBars.Vertical };
-    readonly Label count = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 8, 0, 0) };
+                                             BorderStyle = BorderStyle.FixedSingle, BackColor = Ui.Surface, ScrollBars = ScrollBars.Vertical };
+    readonly Label count = new Label { AutoSize = true, ForeColor = Ui.Muted, Margin = new Padding(12, 8, 0, 0) };
     readonly Button copy, again, original;
-    readonly Label empty = new Label { TextAlign = ContentAlignment.MiddleCenter, ForeColor = SystemColors.GrayText, BackColor = SystemColors.Window,
+    readonly Label empty = new Label { TextAlign = ContentAlignment.MiddleCenter, ForeColor = Ui.Muted, BackColor = Ui.Surface,
                                        UseMnemonic = false };   // over the list while it is empty
 
     public LogPage(Action save)
@@ -152,7 +152,8 @@ class LogPage : UserControl
         list.Controls.Add(empty);
         list.Resize += delegate { empty.SetBounds(0, 26, list.ClientSize.Width, Math.Max(0, list.ClientSize.Height - 26)); };
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 38, Padding = new Padding(0, 4, 0, 0) };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                           MinimumSize = new Size(0, 38), Padding = new Padding(0, 4, 0, 0) };
         var refresh = Ui.Button("Refresh", delegate { Fill(); });
         copy = Ui.Button("Copy clean link", delegate { CopyLink(); });
         copy.Enabled = false;

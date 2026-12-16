@@ -2,12 +2,19 @@ package com.husarp.linkpilot
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+enum class Appearance {
+    System, Light, Dark;
+
+    fun usesDark(systemDark: Boolean) = this == Dark || (this == System && systemDark)
+}
 
 // A category: a name and the browser its links open in. (Android browsers have no profiles another
 // app can pick, so here a category is simply a browser.) profile: the serial number of another
@@ -92,12 +99,21 @@ class Store(context: Context) {
     var originalBrowser: String?
         get() = prefs.getString("originalBrowser", null)
         set(value) = prefs.edit().putString("originalBrowser", value).apply()
+    var appearance: Appearance
+        get() = prefs.getString("appearance", null).let { saved -> Appearance.entries.firstOrNull { it.name == saved } ?: Appearance.System }
+        set(value) = prefs.edit().putString("appearance", value.name).apply()
+
+    fun usesDark(configuration: Configuration): Boolean =
+        appearance.usesDark((configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
+
+    fun browserDialogTheme(configuration: Configuration): Int =
+        if (usesDark(configuration)) android.R.style.Theme_DeviceDefault_Dialog_Alert
+        else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
     var cleanOn by flag("cleanOn", true)
     var unwrapOn by flag("unwrapOn", true)
     var quietCleaning by flag("quietCleaning", false)
     var logOn by flag("logOn", true)
-    // The setup screen has been seen (Finish or Skip). Until then the app opens on it; afterwards
-    // only while LinkPilot is not the default browser - as on Windows.
+    // The setup screen has been seen (Finish or Skip). Until then the app opens on it.
     var setupDone by flag("setupDone", false)
     // Copied links cleaned by themselves (CopyWatch.kt) - off until turned on.
     var cleanCopiedAuto by flag("cleanCopiedAuto", false)

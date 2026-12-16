@@ -79,7 +79,7 @@ class ChooseActivity : Activity() {
         val cats = store.categories
         if (store.paused || cats.isEmpty()) { finish(); return }
         val names = cats.map { "${it.name}  -  ${Browsers.label(this, it)}" }.toTypedArray()
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(this, store.browserDialogTheme(resources.configuration))
             .setTitle("Links open in")
             .setSingleChoiceItems(names, cats.indexOfFirst { it.name == store.live()?.name }) { d, i ->
                 if (!store.paused) store.active = cats[i].name

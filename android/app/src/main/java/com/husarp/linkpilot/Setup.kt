@@ -163,7 +163,7 @@ fun SetupScreen(m: Model, makeDefault: () -> Unit, openSettings: () -> Unit, sta
                 if (work != null) {
                     Body("Your work profile (Island): install LinkPilot there too - in Island, clone it - and make it that " +
                          "profile's default browser as well. Then its browsers can be categories here, and links tapped " +
-                         "in work apps come here too, so these rules can name work apps. Add a category on Home says if " +
+                         "in work apps come here too, so these rules can name work apps. Add a profile under Profiles says if " +
                          "anything else is still needed.")
                     if (Profiles.state(ctx, work) == Profiles.State.NotInstalled) IslandButton()
                 }
@@ -259,7 +259,7 @@ private fun GuideCategories(m: Model, offered: List<Offer>, count: String, back:
         Text("Already set up:", style = MaterialTheme.typography.labelLarge)
         cats.forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SmallIcon(remember(c) { m.icon(c) })
+                SmallIcon(visibleCategoryIcon(m, c))
                 Text(c.name + if (c.name == live?.name) "  ·  live" else "")
             }
         }
@@ -271,7 +271,7 @@ private fun GuideCategories(m: Model, offered: List<Offer>, count: String, back:
             Row(Modifier.fillMaxWidth().toggleable(on, enabled = by == null, role = Role.Checkbox) { ticked[o.key] = it },
                 verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = on, onCheckedChange = null, enabled = by == null, modifier = Modifier.padding(12.dp))
-                val icon = remember(o.key) { m.icon(Category("", o.pkg, o.profile)) }
+                val icon = visibleCategoryIcon(m, Category("", o.pkg, o.profile))
                 if (icon != null) Image(icon, null, Modifier.size(36.dp)) else Spacer(Modifier.size(36.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
@@ -368,7 +368,7 @@ private fun GuideRules(m: Model, count: String, back: () -> Unit, skip: () -> Un
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     cats.forEach { c ->
                         DropdownMenuItem(text = { Text(c.name) }, onClick = { goesTo[app] = c.name; ticked[app] = true; open = false },
-                                         leadingIcon = { val pic = remember(c) { m.icon(c) }
+                                         leadingIcon = { val pic = visibleCategoryIcon(m, c)
                                                          if (pic != null) Image(pic, null, Modifier.size(24.dp)) })
                     }
                 }
